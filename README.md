@@ -5,8 +5,8 @@ fetches the order from Shopify, checks it against a refund policy written in Pyt
 auto-refunds through Stripe (test mode), pauses for human review, or rejects. Every step is
 logged to PostgreSQL.
 
-> Work in progress — built in phases. Current: **Phase 0 (scaffold)**: FastAPI `/health`,
-> Postgres schema, Docker Compose.
+> Work in progress — built in phases. Done: **Phase 0** (scaffold: FastAPI `/health`, Postgres schema, Docker Compose) and
+> **Phase 1** (pure refund policy engine, 100% branch-covered).
 
 ## Requirements
 
@@ -27,7 +27,7 @@ curl localhost:8000/health   # {"status":"ok","db":"ok","config":"ok"}
 uv sync
 uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
-uv run mypy api settings.py
+uv run mypy agent api settings.py tests
 ```
 
 Tests run offline; they need neither Docker nor API keys.

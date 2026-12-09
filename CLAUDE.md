@@ -12,13 +12,15 @@ Later phases: LangGraph, Stripe SDK, httpx, React + Vite + Tailwind in `web/`.
 - `uv sync` — install
 - `uv run pytest -q` — tests (offline)
 - `uv run ruff check . && uv run ruff format --check .` — lint/format
-- `uv run mypy api settings.py` — types (strict)
+- `uv run mypy agent api settings.py tests` — types (strict)
+- `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100` — policy must stay at 100% branch coverage
 - `docker compose up -d --build` — postgres + api on :8000
 - `docker compose exec postgres psql -U refund` — DB shell (no local psql)
 
 ## Layout
 - `settings.py` — all env config; refuses non-test Stripe keys
 - `api/main.py` — `create_app()`, lifespan applies `db/schema.sql`; `api/deps.py` — DB pool
+- `agent/policy.py` — `check_policy()` (pure) + Order/LineItem/RefundRequest/PolicyConfig/Decision
 - `db/schema.sql` — idempotent schema + policy_config defaults
 - `tests/` — `conftest.py` `env` fixture isolates env vars and cwd (no `.env` leak)
 

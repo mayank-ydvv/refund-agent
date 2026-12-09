@@ -24,3 +24,25 @@ Choices made where the spec was open or where it was deliberately departed from.
 - **Postgres port 5432 is published** so `scripts/seed.py` and the eval can run from the host.
 - **Test client warning filtered.** Starlette warns about `httpx` in its TestClient; httpx stays
   because the agent's external calls use async httpx (spec).
+
+## Phase 1 — policy engine
+
+- **`RefundRequest`, not `Request`.** Avoids confusion with FastAPI's `Request`.
+- **Pydantic models for `Order`/`LineItem`/`RefundRequest`, dataclasses for `Decision` and
+  `PolicyConfig`.** Order data comes from outside (Shopify, LLM), so it gets validation: money
+  fields are strict non-negative `int` (a float like `199.0` is rejected, not coerced) and
+  datetimes must be timezone-aware.
+- **`LineItem.discount` is the discount allocated to the whole line**, not per unit:
+  line net = `price × qty − discount`, floored at 0.
+- **Rule 2 "already refunded"** = Shopify `financial_status == "refunded"`, or prior refunds
+  (DB + Stripe, summed by `verify`) ≥ the order total (lines + shipping).
+- **Rule 3 accepts `paid` and `partially_refunded`.** Refunds go through Stripe, so a partial
+  refund may already show in Shopify; the remainder is still refundable (eligible already
+  subtracts `prior_refunded`). Anything else, or a set `cancelled_at`, is `not_paid`.
+- **Day counting** uses `(now - delivered_at).days`, which floors: 30 days 23 hours is day 30.
+- **`requested_amount` of 0 or missing** means "the full eligible amount".
+- **Rejects carry `amount = 0`** but still report `eligible`, which helps admins on review.
+- **Rule 4 review (`delivery_dispute` on an undelivered order)** uses the normal amount rules,
+  so shipping is not included (reason is `not_delivered`). An admin can approve up to eligible.
+- **Kill switch fails safe.** `auto_refund_enabled` is on only when the stored JSON value is
+  literally `true`; a string like `"false"` or any other value turns auto-refunds off.
