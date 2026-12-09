@@ -20,12 +20,12 @@ def refund_idempotency_key(order_id: str) -> str:
     return f"refund-{order_id}"
 
 
-def make_client(api_key: str) -> stripe.StripeClient:
+def make_client(api_key: str, http_client: stripe.HTTPClient | None = None) -> stripe.StripeClient:
     """SDK retries reuse the same idempotency key, so a retry can never refund twice."""
     return stripe.StripeClient(
         api_key,
         max_network_retries=MAX_RETRIES,
-        http_client=stripe.HTTPXClient(timeout=TIMEOUT_S),
+        http_client=http_client or stripe.HTTPXClient(timeout=TIMEOUT_S),
     )
 
 

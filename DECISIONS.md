@@ -83,3 +83,36 @@ Choices made where the spec was open or where it was deliberately departed from.
   default 60-day API window.
 - **Protected customer data: Level 1 + Email only.** Orders need Level 1; the identity check
   needs the order email. Names, phone and address aren't requested (data minimisation).
+
+## Phase 3 — graph
+
+- **LLM: Claude Haiku 5.5 by default** (`LLM_PROVIDER=anthropic`, `claude-haiku-5-5`), per the
+  workspace rule to use Claude for AI features; `openai` and `groq` still work. Anthropic goes
+  through the official SDK (`messages.parse` with the Pydantic schema); OpenAI and Groq share
+  one OpenAI-compatible call over httpx (strict `json_schema`), so no second SDK.
+- **The LLM's output is validated by code**: order number must be digits (a leading `#` is
+  stripped); the amount must be a positive decimal with ≤2 places, converted with `Decimal`.
+  One retry on an invalid parse, then `error=unparseable`. No order number → `missing_order_id`.
+- **Customer text is wrapped in `<customer_message>` tags** (the tag can't be closed from
+  inside) and the system prompt treats it as data. The reply prompt never contains customer
+  text: only facts built by code (outcome, formatted amount, plain-words reason, next steps).
+- **Holding reply on review is a template, not an LLM call.** The graph pauses before `notify`,
+  so `policy` writes a fixed "being reviewed" message; `notify` writes the final reply after the
+  reviewer decides. Internal rule names (e.g. `frequent_refunder`) never reach the customer.
+- **If the reply LLM fails, a deterministic template is sent** (audit records `reply_source`).
+- **The refund node claims the row before calling Stripe**: `save_refund` writes `refunding`
+  only if the order has no `refunding`/`refunded` row (one guarded `INSERT … ON CONFLICT … WHERE`).
+  A concurrent or repeated run gets `refund_in_progress` and Stripe isn't called. A `failed`
+  refund can be retried; the same idempotency key makes Stripe return the original if it went
+  through.
+- **Rejections and pending reviews are written to `refunds` too** (status `rejected` /
+  `pending_review`) for the dashboard; the guard means they can't overwrite a real refund.
+- **Errors → status `error`** for anything that stops the flow (order not found, Shopify/Stripe
+  down, no payment record). External API errors are caught in nodes; a DB failure still raises,
+  since nothing can be audited without the DB.
+- **Prior refunds = max(our DB, Stripe)** for the order's PaymentIntent.
+- **Nodes are methods on `Nodes(deps)`**; tests swap `agent.nodes.repo` for an in-memory fake and
+  mock Stripe with respx. The CLI uses `InMemorySaver`; Phase 4 swaps in the Postgres saver.
+- **Stripe's HTTP client is injectable** (`make_client(key, http_client)`): Stripe 17 prefers
+  `httpx2` once installed (anthropic depends on it) and respx can't see `httpx2`, so tests pass a
+  client built on `httpx`. Production uses Stripe's default.

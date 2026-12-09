@@ -22,6 +22,7 @@ from agent.tools.shopify import (
     DELIVERED_AT_NAMESPACE,
     ShopifyClient,
     ShopifyError,
+    make_shopify,
     order_number,
 )
 from db import repo
@@ -420,15 +421,7 @@ def print_table(rows: list[Row], currency: str) -> None:
 
 async def main() -> int:
     settings = Settings()  # values come from the environment
-    token = settings.shopify_token
-    secret = settings.shopify_client_secret
-    shop = ShopifyClient(
-        settings.shopify_store,
-        settings.shopify_api_version,
-        token=token.get_secret_value() if token else None,
-        client_id=settings.shopify_client_id,
-        client_secret=secret.get_secret_value() if secret else None,
-    )
+    shop = make_shopify(settings)
     client = stripe_client.make_client(settings.stripe_secret_key.get_secret_value())
     now = datetime.now(UTC)
     currency = settings.currency.lower()

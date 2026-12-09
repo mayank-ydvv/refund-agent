@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from agent.policy import LineItem, Order
+from settings import Settings
 
 TIMEOUT_S = 10.0
 MAX_RETRIES = 2
@@ -225,3 +226,15 @@ class ShopifyClient:
             m["value"] for m in data.get("metafields", []) if m.get("key") == DELIVERED_AT_KEY
         ]
         return _parse_dt(values[0]) if values else None
+
+
+def make_shopify(settings: Settings) -> ShopifyClient:
+    token = settings.shopify_token
+    secret = settings.shopify_client_secret
+    return ShopifyClient(
+        settings.shopify_store,
+        settings.shopify_api_version,
+        token=token.get_secret_value() if token else None,
+        client_id=settings.shopify_client_id,
+        client_secret=secret.get_secret_value() if secret else None,
+    )

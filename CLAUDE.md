@@ -1,40 +1,39 @@
 # refund-agent
 
 AI agent (LangGraph) that resolves refund requests: Shopify order → Python policy → Stripe
-test-mode refund, human review, or reject. Built phase by phase from the spec; stop after each
-phase. Commit each finished step. Design choices go in `DECISIONS.md`.
+test-mode refund, human review, or reject. Built phase by phase from the spec; announce each
+phase and keep going. Commit each finished step. Design choices go in `DECISIONS.md`.
 
 ## Stack
-Python 3.12 + uv, FastAPI, psycopg 3 (async pool), Postgres 16, Docker Compose.
-Stripe SDK (async, HTTPXClient), httpx, respx in tests. Later: LangGraph, React in `web/`.
+Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, anthropic SDK
+(default `claude-haiku-5-5`), Stripe SDK, httpx; respx in tests. Later: React in `web/`.
 
 ## Commands
-- `uv sync` — install
-- `uv run pytest -q` — tests (offline)
-- `uv run ruff check . && uv run ruff format --check .` — lint/format
+- `uv sync`; `uv run pytest -q` (offline); `uv run ruff check . && uv run ruff format --check .`
 - `uv run mypy agent api db scripts settings.py tests` — types (strict)
-- `uv run python scripts/seed.py` — seed Stripe + Shopify + DB (needs real test creds)
-- `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100` — policy must stay at 100% branch coverage
-- `docker compose up -d --build` — postgres + api on :8000; DB shell: `docker compose exec postgres psql -U refund`
+- `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100`
+- `uv run python scripts/seed.py` — seed Stripe + Shopify + DB (real test creds, ~12 min)
+- `uv run python -m agent.run "text" email` — one ticket end to end (needs LLM key)
+- `docker compose up -d --build` — postgres + api :8000; `docker compose exec postgres psql -U refund`
 
 ## Layout
-- `settings.py` — all env config; refuses non-test Stripe keys
-- `api/main.py` — `create_app()`, lifespan applies `db/schema.sql`; `api/deps.py` — DB pool
-- `agent/policy.py` — `check_policy()` (pure) + Order/LineItem/RefundRequest/PolicyConfig/Decision
-- `agent/tools/shopify.py` — `get_order(number)`, retries; `stripe_client.py` — refunds
-- `db/repo.py` — all SQL; `db/schema.sql` — idempotent schema + policy_config defaults
-- `scripts/seed.py` — 49 scenarios, idempotent via `seed:<key>` tags
-- `tests/` — `conftest.py` `env` fixture isolates env vars and cwd (no `.env` leak)
+- `settings.py` — env config, refuses non-test Stripe keys; `api/` — FastAPI app + DB pool
+- `agent/policy.py` — `check_policy()` (pure); `agent/state.py` — graph `State`
+- `agent/nodes.py` — `Nodes` (parse…notify) over `Deps`; reply facts/templates
+- `agent/graph.py` — `build_graph`, `start_ticket`/`resume_ticket`, `open_deps`
+- `agent/llm.py` — `AnthropicLLM` / `OpenAICompatibleLLM`, `ParsedRequest`
+- `agent/tools/` — Shopify (`get_order`), Stripe (`create_refund`, `get_refunds`)
+- `db/repo.py` — all SQL (`save_refund` never overwrites refunding/refunded)
+- `scripts/seed.py` — 49 scenarios; `tests/fakes.py` — in-memory repo/Shopify/LLM
 
 ## Rules (from spec)
 - LLM only parses text and writes replies; `check_policy()` decides refunds.
 - Money moves only in the `refund` node; idempotency key `refund-{order_id}`.
-- Integer minor units for money; never floats.
-- No secrets in code or logs; `SecretStr` for keys.
-- Every external call: async, 10 s timeout, ≤2 retries.
+- Integer minor units; no secrets in code/logs; external calls: 10 s timeout, ≤2 retries.
 
 ## Gotchas
-- `create_app(pool_factory=..., apply_schema=False)` is how tests stub the DB.
-- Dependencies are pinned exactly (`uv add --bounds exact`).
+- Stripe prefers `httpx2` (pulled in by anthropic); respx only mocks `httpx`, so tests build
+  Stripe via `tests.fakes.stripe_for_respx()`.
 - `order_id` everywhere = Shopify order number ("1043"), not Shopify's internal id.
-- `tests/test_repo.py` needs local Postgres (`docker compose up -d postgres`), else skips.
+- Node tests swap `agent.nodes.repo` for `FakeRepo` (`fake_repo` fixture).
+- `create_app(pool_factory=..., apply_schema=False)` stubs the DB in API tests.

@@ -87,3 +87,27 @@ async def test_refunded_amount_and_upsert_keeps_stripe_id(conn: AsyncConnection[
     )
     assert await cur.fetchone() == (7_000, "re_1")
     assert await repo.refunded_amount(conn, "9") == 7_000
+
+
+async def test_save_refund_never_overwrites_money_that_moved(conn: AsyncConnection[Any]) -> None:
+    assert await repo.save_refund(conn, refund("2001", "pending_review"))
+    assert await repo.save_refund(conn, refund("2001", "refunding"))
+    assert not await repo.save_refund(conn, refund("2001", "rejected"))
+    await repo.finish_refund(conn, "2001", "refunded", "re_9")
+    assert not await repo.save_refund(conn, refund("2001", "refunding"))
+    cur = await conn.execute("SELECT status, stripe_refund_id FROM refunds WHERE order_id = '2001'")
+    assert await cur.fetchone() == ("refunded", "re_9")
+
+
+async def test_failed_refund_can_be_retried(conn: AsyncConnection[Any]) -> None:
+    assert await repo.save_refund(conn, refund("2002", "refunding"))
+    await repo.finish_refund(conn, "2002", "failed")
+    assert await repo.save_refund(conn, refund("2002", "refunding"))
+
+
+async def test_append_audit_stores_json_payload(conn: AsyncConnection[Any]) -> None:
+    await repo.append_audit(conn, "t-1", "policy", {"rule": "over_limit", "amount": 5}, "2003")
+    cur = await conn.execute(
+        "SELECT order_id, node, payload FROM audit_log WHERE thread_id = 't-1'"
+    )
+    assert await cur.fetchone() == ("2003", "policy", {"rule": "over_limit", "amount": 5})

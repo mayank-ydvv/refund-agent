@@ -1,10 +1,12 @@
 """All SQL lives here. Every query is a primary-key or indexed lookup."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from psycopg import AsyncConnection
+from psycopg.types.json import Jsonb
 
 RefundStatus = Literal["pending_review", "refunding", "refunded", "rejected", "failed"]
 MONEY_MOVED = ("refunding", "refunded")
@@ -80,30 +82,73 @@ async def refunded_amount(conn: AsyncConnection[Any], order_id: str) -> int:
     return int(row[0]) if row else 0
 
 
+_UPSERT_REFUND = """
+    INSERT INTO refunds (order_id, customer_email, amount_cents, currency, status,
+                         reason_category, decision_rule, stripe_refund_id, thread_id, reviewed_by)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    ON CONFLICT (order_id) DO UPDATE SET
+      amount_cents = EXCLUDED.amount_cents, status = EXCLUDED.status,
+      reason_category = EXCLUDED.reason_category, decision_rule = EXCLUDED.decision_rule,
+      stripe_refund_id = COALESCE(EXCLUDED.stripe_refund_id, refunds.stripe_refund_id),
+      thread_id = EXCLUDED.thread_id,
+      reviewed_by = COALESCE(EXCLUDED.reviewed_by, refunds.reviewed_by),
+      updated_at = now()"""
+
+
+def _refund_params(row: RefundRow) -> tuple[Any, ...]:
+    return (
+        row.order_id,
+        normalize_email(row.customer_email),
+        row.amount_cents,
+        row.currency,
+        row.status,
+        row.reason_category,
+        row.decision_rule,
+        row.stripe_refund_id,
+        row.thread_id,
+        row.reviewed_by,
+    )
+
+
 async def upsert_refund(conn: AsyncConnection[Any], row: RefundRow) -> None:
+    """Unconditional write (seed data). The agent uses `save_refund` / `finish_refund`."""
+    await conn.execute(_UPSERT_REFUND, _refund_params(row))
+
+
+async def save_refund(conn: AsyncConnection[Any], row: RefundRow) -> bool:
+    """Write a decision unless money already moved for this order (status refunding/refunded).
+
+    Returns False when blocked, so a second run can never overwrite or repeat a refund.
+    """
+    cur = await conn.execute(
+        _UPSERT_REFUND + " WHERE refunds.status <> ALL(%s) RETURNING order_id",
+        (*_refund_params(row), list(MONEY_MOVED)),
+    )
+    return await cur.fetchone() is not None
+
+
+async def finish_refund(
+    conn: AsyncConnection[Any],
+    order_id: str,
+    status: Literal["refunded", "failed"],
+    stripe_refund_id: str | None = None,
+) -> None:
     await conn.execute(
-        """INSERT INTO refunds (order_id, customer_email, amount_cents, currency, status,
-                                reason_category, decision_rule, stripe_refund_id, thread_id,
-                                reviewed_by)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-           ON CONFLICT (order_id) DO UPDATE SET
-             amount_cents = EXCLUDED.amount_cents, status = EXCLUDED.status,
-             reason_category = EXCLUDED.reason_category,
-             decision_rule = EXCLUDED.decision_rule,
-             stripe_refund_id = COALESCE(EXCLUDED.stripe_refund_id, refunds.stripe_refund_id),
-             thread_id = EXCLUDED.thread_id,
-             reviewed_by = COALESCE(EXCLUDED.reviewed_by, refunds.reviewed_by),
-             updated_at = now()""",
-        (
-            row.order_id,
-            normalize_email(row.customer_email),
-            row.amount_cents,
-            row.currency,
-            row.status,
-            row.reason_category,
-            row.decision_rule,
-            row.stripe_refund_id,
-            row.thread_id,
-            row.reviewed_by,
-        ),
+        """UPDATE refunds SET status = %s,
+             stripe_refund_id = COALESCE(%s, stripe_refund_id), updated_at = now()
+           WHERE order_id = %s""",
+        (status, stripe_refund_id, order_id),
+    )
+
+
+async def append_audit(
+    conn: AsyncConnection[Any],
+    thread_id: str,
+    node: str,
+    payload: Mapping[str, Any],
+    order_id: str | None = None,
+) -> None:
+    await conn.execute(
+        "INSERT INTO audit_log (thread_id, order_id, node, payload) VALUES (%s, %s, %s, %s)",
+        (thread_id, order_id, node, Jsonb(dict(payload))),
     )

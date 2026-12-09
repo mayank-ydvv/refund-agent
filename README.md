@@ -6,7 +6,8 @@ auto-refunds through Stripe (test mode), pauses for human review, or rejects. Ev
 logged to PostgreSQL.
 
 > Work in progress — built in phases. Done: **Phase 0** (scaffold), **Phase 1** (pure refund policy engine, 100% branch-covered),
-> **Phase 2** (async Shopify/Stripe clients, DB repo, idempotent seed script).
+> **Phase 2** (async Shopify/Stripe clients, DB repo, idempotent seed script), **Phase 3** (LangGraph
+> agent, LLM adapter, audit log, CLI).
 
 ## Requirements
 
@@ -14,6 +15,10 @@ logged to PostgreSQL.
 - [uv](https://docs.astral.sh/uv/) and Python 3.12 for local development and tests
 
 ## Test accounts
+
+**LLM:** `LLM_PROVIDER` is `anthropic` (default, model `claude-haiku-5-5`), `openai` or `groq`;
+put that provider's API key in `LLM_API_KEY`. The model only extracts fields from the message and
+writes the reply; refunds are decided by code.
 
 **Stripe (test mode):** copy the test secret key (`sk_test_…`) from the Stripe dashboard into
 `STRIPE_SECRET_KEY`. Live keys are refused at startup.
@@ -55,15 +60,27 @@ docker compose up -d --build
 curl localhost:8000/health   # {"status":"ok","db":"ok","config":"ok"}
 ```
 
+## Resolve a request from the command line
+
+```bash
+docker compose up -d postgres
+uv run python -m agent.run "Order #1004 arrived with a cracked lid, refund please" <order email>
+```
+
+Prints `{thread_id, status, message, amount}`; `status` is `refunded`, `pending_review`,
+`rejected` or `error`. Every step is written to `audit_log`. Cases that need review stay paused
+only while this process runs; the API (Phase 4) keeps them in Postgres.
+
 ## Develop
 
 ```bash
 uv sync
 uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
-uv run mypy agent api settings.py tests
+uv run mypy agent api db scripts settings.py tests
 ```
 
-Tests run offline; they need neither Docker nor API keys.
+Tests run offline and need no API keys. `tests/test_repo.py` uses the local Postgres when it's
+up and skips otherwise.
 
 See [DECISIONS.md](DECISIONS.md) for design choices.
