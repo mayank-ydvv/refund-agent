@@ -30,3 +30,14 @@ def test_rejected_key_not_in_error(env: dict[str, str], monkeypatch: pytest.Monk
     with pytest.raises(ValidationError) as exc:
         Settings(_env_file=None)
     assert "sk_live_secretvalue" not in str(exc.value)
+
+
+def test_shopify_needs_token_or_client_credentials(
+    env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SHOPIFY_TOKEN")
+    with pytest.raises(ValidationError, match="SHOPIFY_TOKEN"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("SHOPIFY_CLIENT_ID", "client-id")
+    monkeypatch.setenv("SHOPIFY_CLIENT_SECRET", "client-secret")
+    assert Settings(_env_file=None).shopify_token is None

@@ -1,8 +1,8 @@
 """Shared configuration, read from environment variables (and `.env` in development)."""
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import SecretStr, field_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 TEST_KEY_PREFIXES = ("sk_test_", "rk_test_")
@@ -15,8 +15,10 @@ class Settings(BaseSettings):
     stripe_secret_key: SecretStr
     stripe_webhook_secret: SecretStr
     shopify_store: str
-    shopify_token: SecretStr
-    shopify_api_version: str = "2025-01"
+    shopify_token: SecretStr | None = None  # static Admin API token, or:
+    shopify_client_id: str | None = None  # Dev Dashboard app, client credentials grant
+    shopify_client_secret: SecretStr | None = None
+    shopify_api_version: str = "2026-10"
     llm_provider: Literal["openai", "anthropic", "groq"] = "openai"
     llm_model: str
     llm_api_key: SecretStr
@@ -30,3 +32,11 @@ class Settings(BaseSettings):
         if not value.get_secret_value().startswith(TEST_KEY_PREFIXES):
             raise ValueError("STRIPE_SECRET_KEY must be a test key (sk_test_ or rk_test_)")
         return value
+
+    @model_validator(mode="after")
+    def require_shopify_auth(self) -> Self:
+        if self.shopify_token is None and not (
+            self.shopify_client_id and self.shopify_client_secret
+        ):
+            raise ValueError("set SHOPIFY_TOKEN, or SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET")
+        return self
