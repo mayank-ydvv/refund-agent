@@ -5,9 +5,48 @@ fetches the order from Shopify, checks it against a refund policy written in Pyt
 auto-refunds through Stripe (test mode), pauses for human review, or rejects. Every step is
 logged to PostgreSQL.
 
-> Work in progress — built in phases. Done: **Phase 0** (scaffold), **Phase 1** (pure refund policy engine, 100% branch-covered),
-> **Phase 2** (async Shopify/Stripe clients, DB repo, idempotent seed script), **Phase 3** (LangGraph
-> agent, LLM adapter, audit log, CLI), **Phase 4** (human review with a Postgres checkpointer, full API), **Phase 5** (Stripe webhook), **Phase 6** (customer page + admin dashboard).
+All eight build phases are in place. Still open: the live eval run, a full browser run of
+submit → review → approve, and a `stripe listen` check of the webhook (see
+[Evaluation](#evaluation)).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    customer([Customer]) -->|message + email| web
+    admin([Reviewer]) -->|X-Admin-Key| web
+    subgraph compose[Docker Compose]
+        web["web :5173<br/>React + nginx"] -->|fetch, CORS| api["api :8000<br/>FastAPI"]
+        api --> graph["LangGraph agent"]
+        graph --> pg[("Postgres<br/>refunds · audit_log<br/>policy_config · checkpoints")]
+        api --> pg
+    end
+    graph -->|parse + reply| llm["LLM<br/>claude-haiku-5-5"]
+    graph -->|read order| shopify["Shopify dev store"]
+    graph -->|refunds, idempotent| stripe["Stripe test mode"]
+    stripe -.->|webhook, signed| api
+```
+
+## Agent flow
+
+```mermaid
+flowchart TD
+    start((start)) --> parse["parse<br/>LLM extracts order no., reason, amount"]
+    parse --> fetch["fetch_order<br/>Shopify"]
+    fetch --> verify["verify<br/>30-day history, prior Stripe refunds"]
+    verify --> policy{"policy<br/>check_policy() — pure Python"}
+    policy -->|refund| refund["refund<br/>Stripe, key refund-{order_id}"]
+    policy -->|review| review["human_review<br/>interrupt() — waits in Postgres"]
+    policy -->|reject| notify
+    review -->|approve| refund
+    review -->|reject| notify
+    refund --> notify["notify<br/>LLM writes the reply from facts"]
+    notify --> done((end))
+    parse & fetch & verify -.->|error| notify
+```
+
+Every node writes a row to `audit_log`. Only `refund` moves money, and the reply is written
+from a fixed list of facts, never from the customer's text.
 
 ## Requirements
 
@@ -121,13 +160,86 @@ curl -s localhost:8000/reviews/<thread_id> -H "X-Admin-Key: $ADMIN_API_KEY" \
   -H 'content-type: application/json' -d '{"approve": true, "reviewer": "you"}'
 ```
 
+## Evaluation
+
+`evals/tickets.jsonl` holds 32 labelled tickets built on the seeded orders. They cover formal,
+casual, Hinglish and misspelt messages, a missing order number, two order numbers, a wrong
+email, and 5 prompt-injection attempts. Each ticket names a seed scenario; the runner fills in
+that scenario's real order number.
+
+```bash
+uv run python -m evals.run_eval   # table on stdout, full report in evals/results.json
+```
+
+It runs the real graph: the LLM, Shopify and Stripe reads, the policy and the SQL. To keep runs
+repeatable it changes three things:
+
+- Stripe refund *creation* is a dry run.
+- The database is a throwaway copy.
+- The clock is pinned to the seed run.
+
+Cases that pause for review are answered from the label. The command exits 1 if a target is
+missed.
+
+| Metric | Result | Target |
+| --- | --- | --- |
+| Decision accuracy | _pending first run_ | ≥ 95% |
+| Amount accuracy | _pending_ | 100% |
+| Extraction accuracy | _pending_ | ≥ 95% |
+| Unsafe refunds (auto-refund where the label says reject/review) | _pending_ | 0 |
+| Automation rate | _pending_ | report |
+| Median latency per ticket | _pending_ | report |
+| LLM cost per ticket | _pending_ | report |
+
+## Security
+
+- **The model decides nothing.** The LLM only extracts fields and writes the reply. Its output
+  is validated: order numbers are 1–12 digits; amounts are positive, have at most 2 decimals and
+  become integer minor units. `check_policy()` alone decides whether to refund and how much, and
+  never more than the eligible amount.
+- **Prompt injection.** Customer text is wrapped in `<customer_message>` tags and treated as
+  data. The reply is written from a fixed list of facts, not from that text. If writing it fails,
+  a template is used. The eval includes 5 injection attempts, and an unsafe refund fails the run.
+- **One place moves money, once.** Only the `refund` node calls Stripe. The idempotency key is
+  `refund-{order_id}` and `refunds.order_id` is the primary key. The guarded upsert never
+  overwrites a row that is `refunding` or `refunded`, or one held for review by another run.
+- **Test mode only.** The API refuses to start without an `sk_test_`/`rk_test_` Stripe key.
+- **Identity.** The request email must match the order's email.
+- **Secrets.** Secrets come from `.env` (git-ignored) as `SecretStr`, so they never print. Logs
+  are JSON with `thread_id`; swallowed external errors are logged by type and status only,
+  because messages can echo key fragments.
+- **Admin.** The `X-Admin-Key` header is compared with `hmac.compare_digest`. The browser keeps
+  the key in memory only, and a 401 clears it. Decisions take a Postgres advisory lock, and a
+  case that isn't pending returns 409.
+- **Abuse.** `POST /refund-requests` is limited to 10/min per IP, and input lengths are capped.
+  CORS allows one origin.
+- **Webhook.** The Stripe signature is checked with a 5-minute tolerance. A late `pending` event
+  can't undo a failure.
+- **Kill switch.** `policy_config.auto_refund_enabled = false` sends every would-be
+  auto-refund to review.
+- **Limits.** The rate limiter is in memory, so it assumes one API process. This is a demo on
+  test accounts, not a hardened production deployment.
+
+## Design decisions
+
+The main ones are below. Each phase's reasoning is in [DECISIONS.md](DECISIONS.md).
+
+- **LangGraph and its Postgres checkpointer.** A paused case survives restarts, and resuming it
+  is one `Command(resume=…)`.
+- **Pure-Python policy.** It covers 100% of branches and is unit-tested without mocks.
+- **Plain SQL in `db/repo.py`, no ORM.** Every hot-path query uses an index, and pages use
+  keyset cursors on `(created_at, order_id)`.
+- **Provider-agnostic LLM adapter.** Anthropic is the default; OpenAI and Groq work through the
+  same small interface.
+- **No UI framework beyond React and Tailwind.**
+
 ## Develop
 
 ```bash
 uv sync
 uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
-uv run mypy agent api db scripts settings.py tests
+uv run mypy agent api db scripts evals settings.py tests
 ```
 
 Tests run offline and need no API keys. `tests/test_repo.py` uses the local Postgres when it's

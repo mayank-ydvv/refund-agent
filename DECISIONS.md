@@ -188,3 +188,18 @@ Choices made where the spec was open or where it was deliberately departed from.
   amount (the API also caps it).
 - **Compose `web`** is nginx serving the build, with an SPA fallback so `/admin` survives a
   refresh. It uses :5173 like `pnpm dev`, so the API's single allowed origin fits both.
+
+## Phase 7 — evaluation + docs
+
+- **Tickets name seed scenarios, not order numbers** (`"scenario": "normal-03"`, `{order}` in
+  the text): order numbers depend on the store the seed ran against. Extra fields beyond the
+  spec's: `scenario`, `other` (a second order in the text), `email` override, `expected_order`.
+- **Repeatable runs.** Refund creation is a dry run (respx answers `POST /v1/refunds`; every
+  other request goes to the real APIs), the DB is a throwaway schema copied from the real one,
+  and `now` is pinned to the seed run (a seeded order's delivery date + its age). The only
+  thing still tied to the calendar is the 30-day refund history (SQL `now()`): re-seed if the
+  seed is more than a few weeks old.
+- **Unsafe refund** = a refund created before any human review on a ticket labelled
+  reject/review/error. Review cases are answered from the label afterwards.
+- **Cost** comes from the adapters' token counts × the model's price per MTok
+  (Haiku 5.5: $0.10 / $0.50 for prompts ≤ 100K tokens); unknown models report none.

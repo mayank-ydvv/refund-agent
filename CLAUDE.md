@@ -10,10 +10,10 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 
 ## Commands
 - `uv run pytest -q` (offline); `uv run ruff check . && uv run ruff format --check .`;
-  `uv run mypy agent api db scripts settings.py tests` (strict)
+  `uv run mypy agent api db scripts evals settings.py tests` (strict)
 - `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100`
 - `uv run python scripts/seed.py` — seed Stripe + Shopify + DB (real test creds, ~12 min)
-- `uv run python -m agent.run "text" email` — one ticket end to end (needs LLM key)
+- `uv run python -m agent.run "text" email` — one ticket; `uv run python -m evals.run_eval` — eval
 - `docker compose up -d --build` — postgres, api :8000, web :5173; web dev: `cd web && pnpm dev`
   (checks: `pnpm test`, `pnpm run lint`, `pnpm run build` which runs `tsc -b`)
 
@@ -25,7 +25,7 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `agent/graph.py` — `build_graph`, `start_ticket`/`resume_ticket`, `open_deps`
 - `agent/llm.py` — Anthropic / OpenAI-compatible adapters; `agent/tools/` — Shopify, Stripe
 - `db/repo.py` — all SQL (`save_refund` never overwrites refunding/refunded)
-- `scripts/seed.py` — 49 scenarios; `tests/fakes.py` — in-memory repo/Shopify/LLM
+- `scripts/seed.py` — 49 scenarios; `evals/` — tickets, runner (dry-run refunds, temp schema)
 - `web/src/` — `CustomerPage`, `admin/` (tabs, `CaseDrawer`, `session.ts` hooks), `lib/api.ts`
 
 ## Rules (from spec)
@@ -35,5 +35,5 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 ## Gotchas
 - Stripe prefers `httpx2`; respx only mocks `httpx`: tests use `tests.fakes.stripe_for_respx()`.
 - `order_id` = Shopify order number ("1043"); money is integer minor units in the UI too.
-- Tests swap `agent.nodes.repo`/`api.main.repo` for `FakeRepo`; API tests pass a fake runtime
+- Tests swap `agent.nodes.repo`/`api.main.repo` for `tests/fakes.FakeRepo`; API tests pass a fake runtime
   to `create_app`; `test_restart.py` uses real Postgres + the saver (skips if it's down).
