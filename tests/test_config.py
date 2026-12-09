@@ -23,3 +23,10 @@ def test_secrets_not_in_repr(env: dict[str, str]) -> None:
     text = repr(Settings(_env_file=None))  # type: ignore[call-arg]
     for secret in ("sk_test_abc123", "whsec_abc", "shpat_abc", "llm-secret", "admin-secret"):
         assert secret not in text
+
+
+def test_rejected_key_not_in_error(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_live_secretvalue")
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file=None)  # type: ignore[call-arg]
+    assert "sk_live_secretvalue" not in str(exc.value)
