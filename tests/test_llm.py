@@ -15,6 +15,8 @@ from settings import Settings
 URL = "https://llm.test/v1/chat/completions"
 GOOD = {"order_number": "1043", "reason": "damaged", "requested_amount": None}
 
+USAGE = SimpleNamespace(input_tokens=120, output_tokens=30)
+
 
 def chat_reply(content: str | None) -> dict[str, Any]:
     return {"choices": [{"message": {"role": "assistant", "content": content}}]}
@@ -94,14 +96,18 @@ def anthropic_llm(messages: FakeMessages) -> AnthropicLLM:
 
 async def test_anthropic_extract_uses_pydantic_output_format() -> None:
     expected = ParsedRequest.model_validate(GOOD)
-    messages = FakeMessages(SimpleNamespace(parsed_output=expected, stop_reason="end_turn"))
-    assert await anthropic_llm(messages).extract("sys", "text") == expected
+    messages = FakeMessages(
+        SimpleNamespace(parsed_output=expected, stop_reason="end_turn", usage=USAGE)
+    )
+    llm = anthropic_llm(messages)
+    assert await llm.extract("sys", "text") == expected
+    assert (llm.usage.input_tokens, llm.usage.output_tokens) == (120, 30)
     assert messages.calls[0]["output_format"] is ParsedRequest
     assert messages.calls[0]["model"] == "claude-haiku-5-5"
 
 
 async def test_anthropic_refusal_or_missing_output_is_an_error() -> None:
-    messages = FakeMessages(SimpleNamespace(parsed_output=None, stop_reason="refusal"))
+    messages = FakeMessages(SimpleNamespace(parsed_output=None, stop_reason="refusal", usage=USAGE))
     with pytest.raises(LLMError, match="refusal"):
         await anthropic_llm(messages).extract("sys", "text")
 
@@ -118,7 +124,7 @@ async def test_anthropic_write_joins_text_blocks() -> None:
         SimpleNamespace(type="text", text="Hello "),
         SimpleNamespace(type="text", text="there."),
     ]
-    messages = FakeMessages(SimpleNamespace(content=blocks, stop_reason="end_turn"))
+    messages = FakeMessages(SimpleNamespace(content=blocks, stop_reason="end_turn", usage=USAGE))
     assert await anthropic_llm(messages).write("sys", "facts") == "Hello there."
 
 
@@ -144,6 +150,17 @@ async def test_openai_truncated_reply_is_an_error() -> None:
 
 async def test_anthropic_truncated_reply_is_an_error() -> None:
     blocks = [SimpleNamespace(type="text", text="Dear cust")]
-    messages = FakeMessages(SimpleNamespace(content=blocks, stop_reason="max_tokens"))
+    messages = FakeMessages(SimpleNamespace(content=blocks, stop_reason="max_tokens", usage=USAGE))
     with pytest.raises(LLMError):
         await anthropic_llm(messages).write("sys", "facts")
+
+
+@respx.mock
+async def test_openai_counts_token_usage() -> None:
+    reply = chat_reply("Dear customer")
+    reply["usage"] = {"prompt_tokens": 50, "completion_tokens": 7}
+    respx.post(URL).respond(json=reply)
+    llm = openai_llm()
+    await llm.write("sys", "facts")
+    await llm.write("sys", "facts")
+    assert (llm.usage.input_tokens, llm.usage.output_tokens) == (100, 14)

@@ -14,7 +14,7 @@ import httpx
 import stripe
 from psycopg_pool import AsyncConnectionPool
 
-from agent.llm import LLMError, ParsedRequest
+from agent.llm import LLMError, ParsedRequest, Usage
 from agent.nodes import Deps
 from agent.policy import LineItem, Order
 from agent.tools import stripe_client
@@ -187,6 +187,7 @@ class FakeLLM:
     write_error: bool = False
     extract_inputs: list[str] = field(default_factory=list)
     write_inputs: list[str] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
 
     async def extract(self, system: str, text: str) -> ParsedRequest:
         self.extract_inputs.append(text)

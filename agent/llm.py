@@ -6,6 +6,7 @@ chat-completions call over httpx, so no second SDK is needed.
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import anthropic
@@ -50,7 +51,21 @@ class ParsedRequest(BaseModel):
     )
 
 
+@dataclass
+class Usage:
+    """Tokens used so far by one adapter (for cost reporting in evals)."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    def add(self, input_tokens: int, output_tokens: int) -> None:
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+
+
 class LLM(Protocol):
+    usage: Usage
+
     async def extract(self, system: str, text: str) -> ParsedRequest: ...
 
     async def write(self, system: str, prompt: str) -> str: ...
@@ -63,6 +78,7 @@ class AnthropicLLM:
         self, api_key: str, model: str, client: anthropic.AsyncAnthropic | None = None
     ) -> None:
         self._model = model
+        self.usage = Usage()
         self._client = client or anthropic.AsyncAnthropic(
             api_key=api_key, timeout=TIMEOUT_S, max_retries=MAX_RETRIES
         )
@@ -78,6 +94,7 @@ class AnthropicLLM:
             )
         except (anthropic.APIError, ValidationError) as exc:
             raise LLMError(f"anthropic: {type(exc).__name__}") from exc
+        self.usage.add(msg.usage.input_tokens, msg.usage.output_tokens)
         if msg.parsed_output is None:
             raise LLMError(f"anthropic: no structured output (stop_reason={msg.stop_reason})")
         return msg.parsed_output
@@ -92,6 +109,7 @@ class AnthropicLLM:
             )
         except anthropic.APIError as exc:
             raise LLMError(f"anthropic: {type(exc).__name__}") from exc
+        self.usage.add(msg.usage.input_tokens, msg.usage.output_tokens)
         text = "".join(block.text for block in msg.content if block.type == "text").strip()
         if msg.stop_reason in ("refusal", "max_tokens") or not text:
             raise LLMError(f"anthropic: no reply (stop_reason={msg.stop_reason})")
@@ -114,6 +132,7 @@ class OpenAICompatibleLLM:
         self._url = f"{base_url}/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._model = model
+        self.usage = Usage()
         self._http = http or httpx.AsyncClient(timeout=TIMEOUT_S)
         self._sleep = sleep
 
@@ -129,7 +148,10 @@ class OpenAICompatibleLLM:
                 if resp.status_code not in RETRYABLE_STATUS or last:
                     if resp.is_error:
                         raise LLMError(f"openai-compatible: HTTP {resp.status_code}")
-                    choice = resp.json()["choices"][0]
+                    data = resp.json()
+                    usage = data.get("usage") or {}
+                    self.usage.add(usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+                    choice = data["choices"][0]
                     if choice.get("finish_reason") == "length":
                         raise LLMError("openai-compatible: reply cut off at max tokens")
                     if not choice["message"].get("content"):
