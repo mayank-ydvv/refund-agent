@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -66,10 +66,9 @@ def status_of(state: State, interrupted: bool) -> Status:
     return "refunded" if state.get("decision") == "refund" else "rejected"
 
 
-def outcome(thread_id: str, result: GraphOutput[State]) -> dict[str, Any]:
-    """The public view of a run: never the full state."""
-    state = result.value
-    status = status_of(state, bool(result.interrupts))
+def public_view(thread_id: str, state: State, interrupted: bool) -> dict[str, Any]:
+    """What a customer may see about a run: never the full state."""
+    status = status_of(state, interrupted)
     body: dict[str, Any] = {
         "thread_id": thread_id,
         "status": status,
@@ -78,6 +77,18 @@ def outcome(thread_id: str, result: GraphOutput[State]) -> dict[str, Any]:
     if status in ("refunded", "pending_review"):
         body["amount"] = state.get("amount")
     return body
+
+
+def outcome(thread_id: str, result: GraphOutput[State]) -> dict[str, Any]:
+    return public_view(thread_id, result.value, bool(result.interrupts))
+
+
+async def load_ticket(graph: Graph, thread_id: str) -> tuple[State, bool] | None:
+    """(state, waiting_for_review) from the checkpointer, or None for an unknown thread."""
+    snap = await graph.aget_state({"configurable": {"thread_id": thread_id}})
+    if not snap.values:
+        return None
+    return cast(State, snap.values), bool(snap.interrupts)
 
 
 async def start_ticket(graph: Graph, text: str, email: str) -> dict[str, Any]:

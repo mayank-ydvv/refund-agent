@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS refunds (
 );
 CREATE INDEX IF NOT EXISTS refunds_email_time ON refunds (customer_email, created_at DESC);
 CREATE INDEX IF NOT EXISTS refunds_pending ON refunds (created_at) WHERE status = 'pending_review';
+CREATE INDEX IF NOT EXISTS refunds_created ON refunds (created_at, order_id);  -- history pages
 
 CREATE TABLE IF NOT EXISTS audit_log (
   id         BIGSERIAL PRIMARY KEY,

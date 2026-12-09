@@ -7,7 +7,7 @@ logged to PostgreSQL.
 
 > Work in progress — built in phases. Done: **Phase 0** (scaffold), **Phase 1** (pure refund policy engine, 100% branch-covered),
 > **Phase 2** (async Shopify/Stripe clients, DB repo, idempotent seed script), **Phase 3** (LangGraph
-> agent, LLM adapter, audit log, CLI).
+> agent, LLM adapter, audit log, CLI), **Phase 4** (human review with a Postgres checkpointer, full API).
 
 ## Requirements
 
@@ -69,7 +69,31 @@ uv run python -m agent.run "Order #1004 arrived with a cracked lid, refund pleas
 
 Prints `{thread_id, status, message, amount}`; `status` is `refunded`, `pending_review`,
 `rejected` or `error`. Every step is written to `audit_log`. Cases that need review stay paused
-only while this process runs; the API (Phase 4) keeps them in Postgres.
+only while this process runs; the API keeps them in Postgres.
+
+## API
+
+| Method & path | Auth | Purpose |
+| --- | --- | --- |
+| `POST /refund-requests` `{text, email}` | public, 10/min per IP | Run the agent; returns `{thread_id, status, message, amount?}` |
+| `GET /refund-requests/{thread_id}` | public | Current status and customer message |
+| `GET /reviews?status=pending&limit=&cursor=` | admin | Paused cases, oldest first |
+| `GET /reviews/{thread_id}` | admin | Case: order, rule, amounts, audit trail |
+| `POST /reviews/{thread_id}` `{approve, amount?, reviewer}` | admin | Resume the paused run; 409 if not pending |
+| `GET /refunds?limit=&cursor=` | admin | History, newest first |
+| `GET /stats` | admin | Counts by status, automation rate, total refunded |
+| `GET /health` | public | DB + config check |
+
+Admin endpoints need the `X-Admin-Key` header (`ADMIN_API_KEY`). Lists return
+`{items, next_cursor}`; pass `next_cursor` back as `cursor` for the next page.
+
+```bash
+curl -s localhost:8000/refund-requests -H 'content-type: application/json' \
+  -d '{"text": "Order #1026 arrived cracked", "email": "<order email>"}'
+curl -s localhost:8000/reviews -H "X-Admin-Key: $ADMIN_API_KEY"
+curl -s localhost:8000/reviews/<thread_id> -H "X-Admin-Key: $ADMIN_API_KEY" \
+  -H 'content-type: application/json' -d '{"approve": true, "reviewer": "you"}'
+```
 
 ## Develop
 

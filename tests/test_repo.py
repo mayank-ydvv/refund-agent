@@ -119,3 +119,40 @@ async def test_pending_review_belongs_to_its_thread(conn: AsyncConnection[Any]) 
     intruder = repo.RefundRow("2004", "x@evil.com", 0, "rejected", "t-other")
     assert not await repo.save_refund(conn, intruder)
     assert await repo.save_refund(conn, refund("2004", "refunding"))  # same thread resumes
+
+
+async def test_pending_and_history_pages_use_keyset_cursors(conn: AsyncConnection[Any]) -> None:
+    for n in range(5):
+        await repo.upsert_refund(conn, refund(f"30{n}", "pending_review"))
+    await repo.upsert_refund(conn, refund("399", "refunded"))
+    first = await repo.list_pending(conn, 2)
+    rest = await repo.list_pending(conn, 10, (first[-1]["created_at"], first[-1]["order_id"]))
+    assert [r["order_id"] for r in first + rest] == ["300", "301", "302", "303", "304"]
+    newest = await repo.list_refunds(conn, 2)
+    older = await repo.list_refunds(conn, 10, (newest[-1]["created_at"], newest[-1]["order_id"]))
+    assert len(newest + older) == 6
+    assert len({r["order_id"] for r in newest + older}) == 6
+
+
+async def test_refund_stats(conn: AsyncConnection[Any]) -> None:
+    await repo.upsert_refund(conn, refund("401", "refunded", 1_000))
+    await repo.upsert_refund(conn, refund("402", "refunded", 2_000))
+    await repo.upsert_refund(
+        conn,
+        repo.RefundRow("403", "a@b.co", 0, "rejected", "t-403", reviewed_by="maya"),
+    )
+    stats = {row["status"]: row for row in await repo.refund_stats(conn)}
+    assert (stats["refunded"]["count"], stats["refunded"]["amount_cents"]) == (2, 3_000)
+    assert (stats["rejected"]["count"], stats["rejected"]["automated"]) == (1, 0)
+
+
+async def test_advisory_lock_is_exclusive_per_thread(conn: AsyncConnection[Any]) -> None:
+    other = await AsyncConnection.connect(DB_URL, autocommit=True)
+    try:
+        async with conn.transaction():
+            assert await repo.try_lock_thread(conn, "t-lock")
+            async with other.transaction():
+                assert not await repo.try_lock_thread(other, "t-lock")
+                assert await repo.try_lock_thread(other, "t-free")
+    finally:
+        await other.close()

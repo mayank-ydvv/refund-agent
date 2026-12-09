@@ -124,3 +124,28 @@ Choices made where the spec was open or where it was deliberately departed from.
 - **JSON logs on stderr** (`agent/log.py`), one per node with `thread_id`. Swallowed external
   errors are logged by type and HTTP status only, because error messages can echo key
   fragments.
+
+## Phase 4 — human review + API
+
+- **Two DB pools.** The Postgres checkpointer needs `autocommit` and dict rows; the repo uses
+  tuple rows in transactions. A small second pool keeps them apart rather than changing every
+  query. Checkpoint tables live next to ours (`checkpointer.setup()` at startup).
+- **One reviewer decision at a time.** `POST /reviews/{id}` takes a transaction-scoped advisory
+  lock on the thread (`pg_try_advisory_xact_lock`), then checks the case is still paused, then
+  resumes the graph. A second, concurrent or later decision gets 409, and so does any case
+  that isn't waiting for review.
+- **Customer status comes from the checkpointer** (`GET /refund-requests/{id}`), so it shows
+  exactly what the run did; thread ids are UUIDs (bad ids → 422, unknown → 404).
+- **Keyset pagination on `(created_at, order_id)`**: the cursor is opaque base64 of both, so
+  ties can't skip or repeat rows. `/reviews` is oldest-first (partial index `refunds_pending`),
+  `/refunds` newest-first (new index `refunds_created`). Only `status=pending` exists for
+  `/reviews`; other values → 422.
+- **`/stats`**: counts by status, `automation_rate` = share of finished cases (refunded or
+  rejected) decided with no reviewer, and total refunded. It's a GROUP BY over `refunds`, fine
+  for an admin page.
+- **Rate limit: 10 requests/minute per client IP, in memory.** Right for one API process; behind a
+  proxy or with several workers it would need the forwarded IP and a shared store. In Docker
+  Desktop all host traffic arrives from one gateway IP.
+- **Admin auth**: `X-Admin-Key` compared with `hmac.compare_digest`; missing or wrong → 401.
+- **Customer email is checked loosely** (`x@y.z` shape, ≤254 chars) rather than adding an
+  email-validation dependency; the identity check against the order is what matters.

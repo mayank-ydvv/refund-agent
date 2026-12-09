@@ -105,6 +105,39 @@ class FakeRepo:
             row, status=status, stripe_refund_id=stripe_refund_id or row.stripe_refund_id
         )
 
+    locked: set[str] = field(default_factory=set)
+
+    async def try_lock_thread(self, _: Any, thread_id: str) -> bool:
+        return thread_id not in self.locked
+
+    def _as_dict(self, row: repo.RefundRow) -> dict[str, Any]:
+        return {**row.__dict__, "created_at": NOW, "updated_at": NOW}
+
+    async def list_pending(self, _: Any, limit: int, after: Any = None) -> list[dict[str, Any]]:
+        rows = [r for r in self.refunds.values() if r.status == "pending_review"]
+        return [self._as_dict(r) for r in rows][:limit]
+
+    async def list_refunds(self, _: Any, limit: int, before: Any = None) -> list[dict[str, Any]]:
+        return [self._as_dict(r) for r in self.refunds.values()][:limit]
+
+    async def refund_stats(self, _: Any) -> list[dict[str, Any]]:
+        stats: dict[str, dict[str, Any]] = {}
+        for r in self.refunds.values():
+            s = stats.setdefault(
+                r.status, {"status": r.status, "count": 0, "automated": 0, "amount_cents": 0}
+            )
+            s["count"] += 1
+            s["automated"] += r.reviewed_by is None
+            s["amount_cents"] += r.amount_cents
+        return list(stats.values())
+
+    async def audit_trail(self, _: Any, thread_id: str) -> list[dict[str, Any]]:
+        return [
+            {"node": node, "payload": payload, "ts": NOW}
+            for tid, node, payload in self.audit
+            if tid == thread_id
+        ]
+
     def nodes_run(self) -> list[str]:
         return [node for _, node, _ in self.audit]
 

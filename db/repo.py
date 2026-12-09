@@ -2,10 +2,12 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from psycopg import AsyncConnection
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 RefundStatus = Literal["pending_review", "refunding", "refunded", "rejected", "failed"]
@@ -158,3 +160,68 @@ async def append_audit(
         "INSERT INTO audit_log (thread_id, order_id, node, payload) VALUES (%s, %s, %s, %s)",
         (thread_id, order_id, node, Jsonb(dict(payload))),
     )
+
+
+Cursor = tuple[datetime, str]  # (created_at, order_id): keyset pagination, stable under ties
+CASE_COLUMNS = """order_id, thread_id, customer_email, amount_cents, currency, status,
+                  reason_category, decision_rule, stripe_refund_id, reviewed_by,
+                  created_at, updated_at"""
+
+
+async def try_lock_thread(conn: AsyncConnection[Any], thread_id: str) -> bool:
+    """Transaction-scoped advisory lock: one reviewer decision per case at a time."""
+    cur = await conn.execute(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))", (thread_id,)
+    )
+    row = await cur.fetchone()
+    return bool(row and row[0])
+
+
+async def list_pending(
+    conn: AsyncConnection[Any], limit: int, after: Cursor | None = None
+) -> list[dict[str, Any]]:
+    """Oldest first (index refunds_pending)."""
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(
+        f"""SELECT {CASE_COLUMNS} FROM refunds
+            WHERE status = 'pending_review'
+              AND (%(at)s::timestamptz IS NULL OR (created_at, order_id) > (%(at)s, %(id)s))
+            ORDER BY created_at, order_id LIMIT %(limit)s""",
+        {"at": after[0] if after else None, "id": after[1] if after else None, "limit": limit},
+    )
+    return await cur.fetchall()
+
+
+async def list_refunds(
+    conn: AsyncConnection[Any], limit: int, before: Cursor | None = None
+) -> list[dict[str, Any]]:
+    """Newest first (index refunds_created, scanned backwards)."""
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(
+        f"""SELECT {CASE_COLUMNS} FROM refunds
+            WHERE %(at)s::timestamptz IS NULL OR (created_at, order_id) < (%(at)s, %(id)s)
+            ORDER BY created_at DESC, order_id DESC LIMIT %(limit)s""",
+        {"at": before[0] if before else None, "id": before[1] if before else None, "limit": limit},
+    )
+    return await cur.fetchall()
+
+
+async def refund_stats(conn: AsyncConnection[Any]) -> list[dict[str, Any]]:
+    """Per status: count, cases decided without a reviewer, and money (minor units)."""
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(
+        """SELECT status, count(*) AS count,
+                  count(*) FILTER (WHERE reviewed_by IS NULL) AS automated,
+                  coalesce(sum(amount_cents), 0) AS amount_cents
+           FROM refunds GROUP BY status"""
+    )
+    return await cur.fetchall()
+
+
+async def audit_trail(conn: AsyncConnection[Any], thread_id: str) -> list[dict[str, Any]]:
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(
+        "SELECT node, payload, ts FROM audit_log WHERE thread_id = %s ORDER BY ts, id",
+        (thread_id,),
+    )
+    return await cur.fetchall()

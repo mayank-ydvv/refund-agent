@@ -17,7 +17,8 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `docker compose up -d --build` — postgres + api :8000; `docker compose exec postgres psql -U refund`
 
 ## Layout
-- `settings.py` — env config, refuses non-test Stripe keys; `api/` — FastAPI app + DB pool
+- `settings.py` — env config, refuses non-test Stripe keys
+- `api/main.py` — routes; `api/deps.py` — `open_runtime` (2 pools + `AsyncPostgresSaver`), auth
 - `agent/policy.py` — `check_policy()` (pure); `agent/state.py` — graph `State`
 - `agent/nodes.py` — `Nodes` (parse…notify) over `Deps`; reply facts/templates
 - `agent/graph.py` — `build_graph`, `start_ticket`/`resume_ticket`, `open_deps`
@@ -35,5 +36,5 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - Stripe prefers `httpx2` (pulled in by anthropic); respx only mocks `httpx`, so tests build
   Stripe via `tests.fakes.stripe_for_respx()`.
 - `order_id` everywhere = Shopify order number ("1043"), not Shopify's internal id.
-- Node tests swap `agent.nodes.repo` for `FakeRepo` (`fake_repo` fixture).
-- `create_app(pool_factory=..., apply_schema=False)` stubs the DB in API tests.
+- Tests swap `agent.nodes.repo`/`api.main.repo` for `FakeRepo`; API tests pass a fake runtime
+  to `create_app`; `test_restart.py` uses real Postgres + the saver (skips if it's down).
