@@ -28,8 +28,7 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `scripts/seed.py` — 49 scenarios; `tests/fakes.py` — in-memory repo/Shopify/LLM
 
 ## Rules (from spec)
-- LLM only parses text and writes replies; `check_policy()` decides refunds.
-- Money moves only in the `refund` node; idempotency key `refund-{order_id}`.
+- LLM parses/replies only; `check_policy()` decides; money moves only in `refund` (`refund-{id}` key).
 - Integer minor units; no secrets in code/logs; external calls: 10 s timeout, ≤2 retries.
 
 ## Gotchas
