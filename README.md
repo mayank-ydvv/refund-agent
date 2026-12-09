@@ -7,7 +7,7 @@ logged to PostgreSQL.
 
 > Work in progress — built in phases. Done: **Phase 0** (scaffold), **Phase 1** (pure refund policy engine, 100% branch-covered),
 > **Phase 2** (async Shopify/Stripe clients, DB repo, idempotent seed script), **Phase 3** (LangGraph
-> agent, LLM adapter, audit log, CLI), **Phase 4** (human review with a Postgres checkpointer, full API).
+> agent, LLM adapter, audit log, CLI), **Phase 4** (human review with a Postgres checkpointer, full API), **Phase 5** (Stripe webhook).
 
 ## Requirements
 
@@ -82,7 +82,12 @@ only while this process runs; the API keeps them in Postgres.
 | `POST /reviews/{thread_id}` `{approve, amount?, reviewer}` | admin | Resume the paused run; 409 if not pending |
 | `GET /refunds?limit=&cursor=` | admin | History, newest first |
 | `GET /stats` | admin | Counts by status, automation rate, total refunded |
+| `POST /webhooks/stripe` | Stripe signature | Reconciles refund status from `refund.updated` / `charge.refund.updated` |
 | `GET /health` | public | DB + config check |
+
+To forward Stripe test events locally, install the [Stripe CLI](https://docs.stripe.com/stripe-cli),
+run `stripe login`, then `stripe listen --forward-to localhost:8000/webhooks/stripe`. Put the
+`whsec_…` secret it prints into `STRIPE_WEBHOOK_SECRET` and restart the API.
 
 Admin endpoints need the `X-Admin-Key` header (`ADMIN_API_KEY`). Lists return
 `{items, next_cursor}`; pass `next_cursor` back as `cursor` for the next page.

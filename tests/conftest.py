@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 
 import agent.nodes
+import api.main
+import api.webhooks
 from tests.fakes import PI, FakeRepo
 
 TEST_ENV = {
@@ -32,3 +34,11 @@ def fake_repo(monkeypatch: pytest.MonkeyPatch) -> FakeRepo:
     fake = FakeRepo(payments={"1004": PI})
     monkeypatch.setattr(agent.nodes, "repo", fake)
     return fake
+
+
+@pytest.fixture
+def api_repo(fake_repo: FakeRepo, monkeypatch: pytest.MonkeyPatch) -> FakeRepo:
+    """The same in-memory repo behind the API routes and the webhook."""
+    monkeypatch.setattr(api.main, "repo", fake_repo)
+    monkeypatch.setattr(api.webhooks, "repo", fake_repo)
+    return fake_repo

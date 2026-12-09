@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 from psycopg_pool import AsyncConnectionPool
 
-import api.main
 from agent.graph import build_graph
 from agent.nodes import Nodes
 from api.deps import RateLimiter, Runtime
@@ -41,12 +40,6 @@ class StubPool:
         if not self.db_up:
             raise TimeoutError("db down")
         yield StubConn()
-
-
-@pytest.fixture
-def api_repo(fake_repo: FakeRepo, monkeypatch: pytest.MonkeyPatch) -> FakeRepo:
-    monkeypatch.setattr(api.main, "repo", fake_repo)
-    return fake_repo
 
 
 def app_with(llm: FakeLLM, price: int = 69_900, db_up: bool = True) -> TestClient:

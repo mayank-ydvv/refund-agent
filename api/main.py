@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent import log
 from agent.graph import load_ticket, public_view, resume_ticket, start_ticket
 from agent.policy import Cents, Order
+from api import webhooks
 from api.deps import (
     DB_TIMEOUT_S,
     RateLimiter,
@@ -95,6 +96,7 @@ def create_app(runtime_factory: RuntimeFactory = open_runtime) -> FastAPI:
             yield
 
     app = FastAPI(title="Refund Agent", lifespan=lifespan)
+    app.include_router(webhooks.router)
 
     @app.get("/health")
     async def health(rt: RuntimeDep) -> JSONResponse:

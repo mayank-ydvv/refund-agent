@@ -149,3 +149,16 @@ Choices made where the spec was open or where it was deliberately departed from.
 - **Admin auth**: `X-Admin-Key` compared with `hmac.compare_digest`; missing or wrong → 401.
 - **Customer email is checked loosely** (`x@y.z` shape, ≤254 chars) rather than adding an
   email-validation dependency; the identity check against the order is what matters.
+
+## Phase 5 — Stripe webhook
+
+- **`POST /webhooks/stripe`** verifies `Stripe-Signature` with `STRIPE_WEBHOOK_SECRET`
+  (Stripe's 5-minute tolerance stops replays); bad or missing signature → 400, nothing written.
+- **Handles `refund.updated` and `charge.refund.updated`.** Stripe `succeeded`/`pending` →
+  `refunded`, `failed`/`canceled` → `failed`; other events and statuses get 200 and are ignored,
+  so Stripe doesn't retry them.
+- **Matched by refund id, or by order for a stuck run.** If a run stopped after Stripe made the
+  refund but before we stored its id (row still `refunding`, no id), the event's
+  `metadata.order_id` finds the row and records both id and status. Every change is written to
+  `audit_log` under the case's thread (node `webhook`).
+- Unknown refunds (made outside the agent) are acknowledged and ignored.

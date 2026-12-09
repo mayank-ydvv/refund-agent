@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 RefundStatus = Literal["pending_review", "refunding", "refunded", "rejected", "failed"]
+FinalStatus = Literal["refunded", "failed"]
 MONEY_MOVED = ("refunding", "refunded")
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
@@ -138,7 +139,7 @@ async def save_refund(conn: AsyncConnection[Any], row: RefundRow) -> bool:
 async def finish_refund(
     conn: AsyncConnection[Any],
     order_id: str,
-    status: Literal["refunded", "failed"],
+    status: FinalStatus,
     stripe_refund_id: str | None = None,
 ) -> None:
     await conn.execute(
@@ -225,3 +226,24 @@ async def audit_trail(conn: AsyncConnection[Any], thread_id: str) -> list[dict[s
         (thread_id,),
     )
     return await cur.fetchall()
+
+
+async def reconcile_refund(
+    conn: AsyncConnection[Any],
+    stripe_refund_id: str,
+    order_id: str | None,
+    status: FinalStatus,
+) -> tuple[str, str] | None:
+    """Apply Stripe's view of a refund. Matches by refund id, or, for a run that stopped
+    between the Stripe call and recording its id, by order in `refunding`.
+    Returns (order_id, thread_id) of the updated row, or None if no row matched.
+    """
+    cur = await conn.execute(
+        """UPDATE refunds SET status = %s, stripe_refund_id = %s, updated_at = now()
+           WHERE stripe_refund_id = %s
+              OR (order_id = %s AND stripe_refund_id IS NULL AND status = 'refunding')
+           RETURNING order_id, thread_id""",
+        (status, stripe_refund_id, stripe_refund_id, order_id),
+    )
+    row = await cur.fetchone()
+    return None if row is None else (str(row[0]), str(row[1]))

@@ -138,6 +138,17 @@ class FakeRepo:
             if tid == thread_id
         ]
 
+    async def reconcile_refund(
+        self, _: Any, stripe_refund_id: str, order_id: str | None, status: Any
+    ) -> tuple[str, str] | None:
+        for key, row in self.refunds.items():
+            if row.stripe_refund_id == stripe_refund_id or (
+                key == order_id and row.stripe_refund_id is None and row.status == "refunding"
+            ):
+                self.refunds[key] = replace(row, status=status, stripe_refund_id=stripe_refund_id)
+                return key, row.thread_id
+        return None
+
     def nodes_run(self) -> list[str]:
         return [node for _, node, _ in self.audit]
 

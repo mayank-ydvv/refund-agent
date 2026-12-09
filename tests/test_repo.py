@@ -156,3 +156,14 @@ async def test_advisory_lock_is_exclusive_per_thread(conn: AsyncConnection[Any])
                 assert await repo.try_lock_thread(other, "t-free")
     finally:
         await other.close()
+
+
+async def test_reconcile_refund_by_id_or_stuck_order(conn: AsyncConnection[Any]) -> None:
+    await repo.upsert_refund(conn, refund("501", "refunded"))
+    await repo.finish_refund(conn, "501", "refunded", "re_501")
+    assert await repo.reconcile_refund(conn, "re_501", None, "failed") == ("501", "t-501")
+    await repo.save_refund(conn, refund("502", "refunding"))
+    assert await repo.reconcile_refund(conn, "re_502", "502", "refunded") == ("502", "t-502")
+    assert await repo.reconcile_refund(conn, "re_other", "503", "refunded") is None
+    cur = await conn.execute("SELECT status, stripe_refund_id FROM refunds ORDER BY order_id")
+    assert await cur.fetchall() == [("failed", "re_501"), ("refunded", "re_502")]
