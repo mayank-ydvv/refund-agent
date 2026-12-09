@@ -400,14 +400,14 @@ async def check(
 
 
 def print_table(rows: list[Row], currency: str) -> None:
-    header = f"{'key':<16}{'order':>7}  {'total':>10}  {'reason':<13}{'expected':<19}{'got':<26}"
+    header = f"{'key':<16}{'order':>7}  {'total':>10}  {'reason':<15}{'expected':<19}{'got':<26}"
     print("\n" + header + f"{'amount':>10}")
     print("-" * (len(header) + 10))
     for r in rows:
         got = f"{r.outcome}/{r.rule}"
         mark = "" if r.ok else "  <-- MISMATCH"
         print(
-            f"{r.sc.key:<16}{'#' + r.number:>7}  {money(r.sc.total):>10}  {r.sc.reason:<13}"
+            f"{r.sc.key:<16}{'#' + r.number:>7}  {money(r.sc.total):>10}  {r.sc.reason:<15}"
             f"{r.sc.expected_rule:<19}{got:<26}{money(r.amount):>10}{mark}"
         )
     counts: dict[str, int] = {}

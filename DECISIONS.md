@@ -81,3 +81,5 @@ Choices made where the spec was open or where it was deliberately departed from.
   1 cancelled, 2 unfulfilled (one claiming non-delivery → review). 49 in total.
 - **Order dates aren't backdated** (only delivery is), which keeps orders inside Shopify's
   default 60-day API window.
+- **Protected customer data: Level 1 + Email only.** Orders need Level 1; the identity check
+  needs the order email. Names, phone and address aren't requested (data minimisation).

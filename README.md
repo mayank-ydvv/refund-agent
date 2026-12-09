@@ -30,6 +30,10 @@ Install it on the store and put the app's client ID and secret in `SHOPIFY_CLIEN
 `SHOPIFY_CLIENT_SECRET` (the client fetches and refreshes a 24 h token itself). If you have a
 static Admin API token instead, set `SHOPIFY_TOKEN`.
 
+Orders are protected customer data: in the app's **Settings → Access requests → Protected
+customer data → Manage**, select Level 1 and the Level 2 **Email** field (reason: customer
+service) and save. Without it `orders.json` returns 403. Dev stores need no review.
+
 ## Seed test data
 
 ```bash
@@ -40,8 +44,8 @@ uv run python scripts/seed.py
 Creates about 50 orders covering every policy rule: a Stripe PaymentIntent for each, the
 Shopify order, its `order_payments` row and any prior refunds. It then fetches every order back,
 runs the policy and prints a table of expected vs actual decisions. Safe to re-run: orders are
-tagged `seed:<key>` and skipped once created. Dev stores rate-limit order creation, so a first
-run can take several minutes.
+tagged `seed:<key>` and skipped once created. Dev stores allow about 5 new orders a minute, so a
+first run takes about 10–15 minutes; the script waits out each 429 itself.
 
 ## Run
 
