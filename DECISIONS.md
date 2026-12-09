@@ -154,7 +154,7 @@ Choices made where the spec was open or where it was deliberately departed from.
 
 - **`POST /webhooks/stripe`** verifies `Stripe-Signature` with `STRIPE_WEBHOOK_SECRET`
   (Stripe's 5-minute tolerance stops replays); bad or missing signature → 400, nothing written.
-- **Handles `refund.updated` and `charge.refund.updated`.** Stripe `succeeded`/`pending` →
+- **Handles `refund.updated` and `charge.refund.updated`.** Stripe `succeeded`/`pending`/`requires_action` →
   `refunded`, `failed`/`canceled` → `failed`; other events and statuses get 200 and are ignored,
   so Stripe doesn't retry them.
 - **Matched by refund id, or by order for a stuck run.** If a run stopped after Stripe made the
