@@ -46,3 +46,38 @@ Choices made where the spec was open or where it was deliberately departed from.
   so shipping is not included (reason is `not_delivered`). An admin can approve up to eligible.
 - **Kill switch fails safe.** `auto_refund_enabled` is on only when the stored JSON value is
   literally `true`; a string like `"false"` or any other value turns auto-refunds off.
+
+## Phase 2 — tools and seed
+
+- **`order_id` is the Shopify order number** ("1043", what customers quote), not Shopify's
+  internal id. `get_order` looks up by `name` (`#1043`) with an exact-match check, then fetches
+  product types (one batched call) and the delivery metafield concurrently: 3 requests, no N+1.
+- **Shopify REST is "legacy" but still supported** in current versions; kept as the spec asks.
+  Default `SHOPIFY_API_VERSION` is `2026-10`: `2025-01` is past Shopify's 12-month support.
+- **Two Shopify auth modes.** Dev Dashboard apps no longer show a static `shpat_` token, so the
+  client also supports the client-credentials grant (`SHOPIFY_CLIENT_ID`/`SECRET`) and caches the
+  24 h token. A static `SHOPIFY_TOKEN` still works.
+- **`delivered_at` comes from an order metafield** (`refund_agent.delivered_at`), written at order
+  creation, because Shopify cannot backdate fulfillments. Metafields can't be set by customers
+  (unlike note attributes). Fallback: a fulfillment with `shipment_status == "delivered"`.
+  The seed also creates a delivered fulfillment for realism; it is cosmetic and best-effort.
+- **Product type** comes from the product (`product_type`), or `gift_card` if the line item is a
+  Shopify gift card. Order line items don't carry the type themselves.
+- **Money from Shopify** is parsed with `Decimal` to exact minor units; more than 2 decimals is
+  an error (2-decimal currencies like INR/USD assumed).
+- **Retries:** reads retry up to 2× on timeouts, 429 and 5xx with backoff/`Retry-After`; writes
+  retry only on 429 (the request wasn't processed), so a slow POST can't create duplicates.
+  Stripe uses the SDK's own retries (2), which reuse the idempotency key.
+- **Prior refunds:** `verify` will take `max(DB, Stripe)` of refunded amounts; Stripe refunds
+  in `succeeded`, `pending` or `requires_action` count.
+- **Seed idempotency:** orders tagged `seed:<key>`; the PaymentIntent id is stored in a note
+  attribute so `order_payments` can be rebuilt. Existing orders are skipped, not repaired.
+  If a run dies between creating a PaymentIntent and its Shopify order, re-running leaves an
+  orphan test-mode PaymentIntent (harmless).
+- **Seed moves money outside the `refund` node** for its "already refunded" fixtures. That is
+  test-data setup, uses the same `refund-{order_id}` key, and never runs in the app.
+- **Seed scenario counts:** 25 normal, 5 high-value, 4 outside window, 3 non-refundable,
+  3 mixed, 3 for the repeat customer (2 refunded + 1 new), 2 already refunded, 1 unpaid,
+  1 cancelled, 2 unfulfilled (one claiming non-delivery → review). 49 in total.
+- **Order dates aren't backdated** (only delivery is), which keeps orders inside Shopify's
+  default 60-day API window.

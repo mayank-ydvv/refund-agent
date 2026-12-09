@@ -5,13 +5,43 @@ fetches the order from Shopify, checks it against a refund policy written in Pyt
 auto-refunds through Stripe (test mode), pauses for human review, or rejects. Every step is
 logged to PostgreSQL.
 
-> Work in progress — built in phases. Done: **Phase 0** (scaffold: FastAPI `/health`, Postgres schema, Docker Compose) and
-> **Phase 1** (pure refund policy engine, 100% branch-covered).
+> Work in progress — built in phases. Done: **Phase 0** (scaffold), **Phase 1** (pure refund policy engine, 100% branch-covered),
+> **Phase 2** (async Shopify/Stripe clients, DB repo, idempotent seed script).
 
 ## Requirements
 
 - Docker Desktop (Compose v2)
 - [uv](https://docs.astral.sh/uv/) and Python 3.12 for local development and tests
+
+## Test accounts
+
+**Stripe (test mode):** copy the test secret key (`sk_test_…`) from the Stripe dashboard into
+`STRIPE_SECRET_KEY`. Live keys are refused at startup.
+
+**Shopify (development store):** create a dev store, then an app for it in the Shopify Dev
+Dashboard with these Admin API scopes:
+
+- `read_orders`, `write_orders`
+- `read_products`, `write_products`
+- `read_merchant_managed_fulfillment_orders`, `write_merchant_managed_fulfillment_orders`
+- `read_fulfillments`, `write_fulfillments`
+
+Install it on the store and put the app's client ID and secret in `SHOPIFY_CLIENT_ID` /
+`SHOPIFY_CLIENT_SECRET` (the client fetches and refreshes a 24 h token itself). If you have a
+static Admin API token instead, set `SHOPIFY_TOKEN`.
+
+## Seed test data
+
+```bash
+docker compose up -d postgres
+uv run python scripts/seed.py
+```
+
+Creates about 50 orders covering every policy rule: a Stripe PaymentIntent for each, the
+Shopify order, its `order_payments` row and any prior refunds. It then fetches every order back,
+runs the policy and prints a table of expected vs actual decisions. Safe to re-run: orders are
+tagged `seed:<key>` and skipped once created. Dev stores rate-limit order creation, so a first
+run can take several minutes.
 
 ## Run
 
