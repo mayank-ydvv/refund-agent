@@ -18,12 +18,12 @@ PoolFactory = Callable[[str], AsyncConnectionPool]
 def create_app(pool_factory: PoolFactory = make_pool, apply_schema: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        settings = Settings()  # type: ignore[call-arg]  # values come from the environment
+        settings = Settings()  # values come from the environment
         pool = pool_factory(settings.database_url)
         await pool.open()
         if apply_schema:
             async with pool.connection() as conn:
-                await conn.execute(SCHEMA_PATH.read_text())  # type: ignore[arg-type]  # trusted local file
+                await conn.execute(SCHEMA_PATH.read_text())  # trusted local file
         app.state.settings = settings
         app.state.pool = pool
         yield
