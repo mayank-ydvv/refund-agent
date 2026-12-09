@@ -177,7 +177,7 @@ class ShopifyClient:
             method, f"{self._base}/{path}", params=params, json=json, headers=headers
         )
         if resp.status_code == 404:
-            raise OrderNotFound(path, status=404)
+            raise OrderNotFound(f"{method} {path}: HTTP 404", status=404)
         if resp.status_code >= 400:
             raise ShopifyError(f"{method} {path}: HTTP {resp.status_code}", resp.status_code)
         body: dict[str, Any] = resp.json() if resp.content else {}
