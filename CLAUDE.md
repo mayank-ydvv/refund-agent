@@ -15,8 +15,7 @@ Stripe SDK (async, HTTPXClient), httpx, respx in tests. Later: LangGraph, React 
 - `uv run mypy agent api db scripts settings.py tests` — types (strict)
 - `uv run python scripts/seed.py` — seed Stripe + Shopify + DB (needs real test creds)
 - `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100` — policy must stay at 100% branch coverage
-- `docker compose up -d --build` — postgres + api on :8000
-- `docker compose exec postgres psql -U refund` — DB shell (no local psql)
+- `docker compose up -d --build` — postgres + api on :8000; DB shell: `docker compose exec postgres psql -U refund`
 
 ## Layout
 - `settings.py` — all env config; refuses non-test Stripe keys
