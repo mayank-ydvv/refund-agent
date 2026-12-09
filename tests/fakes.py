@@ -3,6 +3,7 @@
 Stripe is not faked here: tests mock its HTTP API with respx, like test_stripe_client.py.
 """
 
+from collections import Counter
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -117,8 +118,15 @@ class FakeRepo:
         rows = [r for r in self.refunds.values() if r.status == "pending_review"]
         return [self._as_dict(r) for r in rows][:limit]
 
-    async def list_refunds(self, _: Any, limit: int, before: Any = None) -> list[dict[str, Any]]:
-        return [self._as_dict(r) for r in self.refunds.values()][:limit]
+    async def list_refunds(
+        self, _: Any, limit: int, before: Any = None, status: str | None = None
+    ) -> list[dict[str, Any]]:
+        rows = [r for r in self.refunds.values() if status in (None, r.status)]
+        return [self._as_dict(r) for r in rows][:limit]
+
+    async def top_rules(self, _: Any, limit: int = 5) -> list[dict[str, Any]]:
+        counts = Counter(r.decision_rule for r in self.refunds.values() if r.decision_rule)
+        return [{"rule": rule, "count": n} for rule, n in counts.most_common(limit)]
 
     async def refund_stats(self, _: Any) -> list[dict[str, Any]]:
         stats: dict[str, dict[str, Any]] = {}

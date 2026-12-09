@@ -15,6 +15,7 @@ from agent.graph import build_graph
 from agent.nodes import Nodes
 from api.deps import RateLimiter, Runtime
 from api.main import create_app
+from db.repo import RefundRow
 from settings import Settings
 from tests.fakes import EMAIL, FakeLLM, FakeRepo, FakeShopify, make_deps, make_order, parsed
 
@@ -166,6 +167,8 @@ def test_review_flow(env: dict[str, str], api_repo: FakeRepo, stripe_api: respx.
 
         queue = c.get("/reviews", headers=ADMIN).json()
         assert [item["thread_id"] for item in queue["items"]] == [tid]
+        item = queue["items"][0]
+        assert (item["decision_rule"], item["amount_cents"]) == ("over_limit", 505_000)
 
         case = c.get(f"/reviews/{tid}", headers=ADMIN).json()
         assert case["pending"] is True
@@ -190,9 +193,11 @@ def test_review_flow(env: dict[str, str], api_repo: FakeRepo, stripe_api: respx.
 
         stats = c.get("/stats", headers=ADMIN).json()
     assert stats == {
-        "by_status": {"refunded": 1},
+        "by_status": {"refunded": {"count": 1, "amount_cents": 505_000}},
         "automation_rate": 0.0,
         "total_refunded_cents": 505_000,
+        "currency": "inr",
+        "top_rules": [{"rule": "over_limit", "count": 1}],
     }
 
 
@@ -236,3 +241,29 @@ def test_customer_sees_a_refund_that_failed_after_the_run(
     assert (body["status"], "amount" in body) == ("failed", False)
     assert "could not complete" in body["message"]
     assert case["status"] == "failed"
+
+
+def test_history_filters_by_status(env: dict[str, str], api_repo: FakeRepo) -> None:
+    api_repo.refunds["1"] = RefundRow("1", EMAIL, 100, "refunded", "t1")
+    api_repo.refunds["2"] = RefundRow("2", EMAIL, 100, "rejected", "t2")
+    with app_with(FakeLLM()) as c:
+        rejected = c.get("/refunds?status=rejected", headers=ADMIN).json()["items"]
+        assert c.get("/refunds?status=bogus", headers=ADMIN).status_code == 422
+    assert [row["order_id"] for row in rejected] == ["2"]
+
+
+def test_cors_allows_only_the_web_origin(env: dict[str, str]) -> None:
+    def preflight(c: TestClient, origin: str) -> Any:
+        headers = {
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-admin-key",
+        }
+        return c.options("/reviews/x", headers=headers)
+
+    with app_with(FakeLLM()) as c:
+        ok = preflight(c, "http://localhost:5173")
+        bad = preflight(c, "https://evil.example")
+    assert ok.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert bad.status_code == 400
+    assert "access-control-allow-origin" not in bad.headers

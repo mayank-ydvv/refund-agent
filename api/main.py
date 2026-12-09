@@ -17,6 +17,7 @@ from agent.graph import load_ticket, public_view, resume_ticket, start_ticket
 from agent.policy import Cents, Order
 from agent.state import State
 from api import webhooks
+from api.cors import SettingsCORS
 from api.deps import (
     DB_TIMEOUT_S,
     RateLimiter,
@@ -28,6 +29,7 @@ from api.deps import (
     require_admin,
 )
 from db import repo
+from db.repo import RefundStatus
 from settings import Settings
 
 PAGE_MAX = 100
@@ -113,6 +115,7 @@ def create_app(runtime_factory: RuntimeFactory = open_runtime) -> FastAPI:
             yield
 
     app = FastAPI(title="Refund Agent", lifespan=lifespan)
+    app.add_middleware(SettingsCORS)
     app.include_router(webhooks.router)
 
     @app.get("/health")
@@ -191,16 +194,21 @@ def create_app(runtime_factory: RuntimeFactory = open_runtime) -> FastAPI:
         rt: RuntimeDep,
         limit: Annotated[int, Query(ge=1, le=PAGE_MAX)] = 20,
         cursor: str | None = None,
+        status: RefundStatus | None = None,
     ) -> dict[str, Any]:
         async with rt.pool.connection() as conn:
-            rows = await repo.list_refunds(conn, limit, decode_cursor(cursor))
+            rows = await repo.list_refunds(conn, limit, decode_cursor(cursor), status)
         return page(rows, limit)
 
     @app.get("/stats", dependencies=Admin)
     async def stats(rt: RuntimeDep) -> dict[str, Any]:
         async with rt.pool.connection() as conn:
             rows = await repo.refund_stats(conn)
-        by_status = {row["status"]: row["count"] for row in rows}
+            rules = await repo.top_rules(conn)
+        by_status = {
+            row["status"]: {"count": row["count"], "amount_cents": int(row["amount_cents"])}
+            for row in rows
+        }
         decided = [row for row in rows if row["status"] in ("refunded", "rejected")]
         decided_count = sum(row["count"] for row in decided)
         automated = sum(row["automated"] for row in decided)
@@ -209,6 +217,8 @@ def create_app(runtime_factory: RuntimeFactory = open_runtime) -> FastAPI:
             "by_status": by_status,
             "automation_rate": round(automated / decided_count, 4) if decided_count else None,
             "total_refunded_cents": int(refunded),
+            "currency": app.state.settings.currency,
+            "top_rules": rules,
         }
 
     return app

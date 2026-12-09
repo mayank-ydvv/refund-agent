@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     admin_api_key: SecretStr
     langsmith_api_key: SecretStr | None = None
     currency: str = "inr"
+    web_origin: str = "http://localhost:5173"  # the only origin allowed to call the API (CORS)
 
     @field_validator("stripe_secret_key")
     @classmethod

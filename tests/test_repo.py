@@ -170,3 +170,15 @@ async def test_reconcile_refund_by_id_or_stuck_order(conn: AsyncConnection[Any])
     assert await repo.refund_status(conn, "501", "t-other") is None
     cur = await conn.execute("SELECT status, stripe_refund_id FROM refunds ORDER BY order_id")
     assert await cur.fetchall() == [("failed", "re_501"), ("refunded", "re_502")]
+
+
+async def test_history_by_status_pages(conn: AsyncConnection[Any]) -> None:
+    for n in range(3):
+        await repo.upsert_refund(conn, refund(f"60{n}", "rejected"))
+    await repo.upsert_refund(conn, refund("699", "refunded"))
+    first = await repo.list_refunds(conn, 2, status="rejected")
+    cursor = (first[-1]["created_at"], first[-1]["order_id"])
+    rest = await repo.list_refunds(conn, 10, cursor, "rejected")
+    assert sorted(r["order_id"] for r in first + rest) == ["600", "601", "602"]
+    await conn.execute("UPDATE refunds SET decision_rule = 'damaged' WHERE status = 'rejected'")
+    assert await repo.top_rules(conn) == [{"rule": "damaged", "count": 3}]

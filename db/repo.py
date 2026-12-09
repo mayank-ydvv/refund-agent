@@ -194,15 +194,28 @@ async def list_pending(
 
 
 async def list_refunds(
-    conn: AsyncConnection[Any], limit: int, before: Cursor | None = None
+    conn: AsyncConnection[Any],
+    limit: int,
+    before: Cursor | None = None,
+    status: RefundStatus | None = None,
 ) -> list[dict[str, Any]]:
-    """Newest first (index refunds_created, scanned backwards)."""
+    """Newest first, optionally one status (indexes refunds_created / refunds_status_created,
+    scanned backwards). Conditions are only added when used, so each query shape gets a
+    plan that uses its index."""
+    where = []
+    params: dict[str, Any] = {"limit": limit}
+    if status is not None:
+        where.append("status = %(status)s")
+        params["status"] = status
+    if before is not None:
+        where.append("(created_at, order_id) < (%(at)s, %(id)s)")
+        params.update(at=before[0], id=before[1])
     cur = conn.cursor(row_factory=dict_row)
     await cur.execute(
         f"""SELECT {CASE_COLUMNS} FROM refunds
-            WHERE %(at)s::timestamptz IS NULL OR (created_at, order_id) < (%(at)s, %(id)s)
+            {"WHERE " + " AND ".join(where) if where else ""}
             ORDER BY created_at DESC, order_id DESC LIMIT %(limit)s""",
-        {"at": before[0] if before else None, "id": before[1] if before else None, "limit": limit},
+        params,
     )
     return await cur.fetchall()
 
@@ -262,3 +275,15 @@ async def refund_status(
     )
     row = await cur.fetchone()
     return None if row is None else cast(RefundStatus, row[0])
+
+
+async def top_rules(conn: AsyncConnection[Any], limit: int = 5) -> list[dict[str, Any]]:
+    """Most frequent policy rules behind decisions (an admin page aggregate)."""
+    cur = conn.cursor(row_factory=dict_row)
+    await cur.execute(
+        """SELECT decision_rule AS rule, count(*) AS count FROM refunds
+           WHERE decision_rule IS NOT NULL
+           GROUP BY decision_rule ORDER BY count DESC, decision_rule LIMIT %s""",
+        (limit,),
+    )
+    return await cur.fetchall()

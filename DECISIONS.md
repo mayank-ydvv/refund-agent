@@ -168,3 +168,13 @@ Choices made where the spec was open or where it was deliberately departed from.
 - **Customers see a refund that failed after the run.** The run's checkpoint ends at
   `refunded`; `GET /refund-requests/{id}` (and the admin case view) check the run's `refunds`
   row and show `failed` with a "we'll contact you" message when the webhook has failed it.
+
+## Phase 6 — frontend
+
+- **The browser calls the API directly, with CORS for one origin** (`WEB_ORIGIN`, default
+  `http://localhost:5173`; methods GET/POST, headers `Content-Type`/`X-Admin-Key`, no
+  credentials). A reverse proxy would make every customer share the proxy's IP for the rate
+  limit, or, if it trusted `X-Forwarded-For`, let anyone spoof it. CORS is built from
+  `Settings` on the first request (`api/cors.py`), because settings load at startup.
+- `/refunds?status=` filters history (index `refunds_status_created` keeps the keyset scan);
+  `/stats` adds amounts per status, the currency and the top 5 decision rules.
