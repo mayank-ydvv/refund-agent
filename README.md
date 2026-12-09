@@ -7,7 +7,7 @@ logged to PostgreSQL.
 
 > Work in progress — built in phases. Done: **Phase 0** (scaffold), **Phase 1** (pure refund policy engine, 100% branch-covered),
 > **Phase 2** (async Shopify/Stripe clients, DB repo, idempotent seed script), **Phase 3** (LangGraph
-> agent, LLM adapter, audit log, CLI), **Phase 4** (human review with a Postgres checkpointer, full API), **Phase 5** (Stripe webhook).
+> agent, LLM adapter, audit log, CLI), **Phase 4** (human review with a Postgres checkpointer, full API), **Phase 5** (Stripe webhook), **Phase 6** (customer page + admin dashboard).
 
 ## Requirements
 
@@ -70,6 +70,27 @@ uv run python -m agent.run "Order #1004 arrived with a cracked lid, refund pleas
 Prints `{thread_id, status, message, amount}`; `status` is `refunded`, `pending_review`,
 `rejected` or `error`. Every step is written to `audit_log`. Cases that need review stay paused
 only while this process runs; the API keeps them in Postgres.
+
+## Frontend
+
+`web/` is a Vite + React + TypeScript app with Tailwind.
+
+- **`/`** — customer form. Shows the agent's reply with a status badge, and checks back every 5 s
+  while a person reviews the case.
+- **`/admin`** — asks for the admin key (kept in memory only), then shows tabs: **Pending** (queue;
+  a row opens the case with order, message, timeline, an amount capped at the eligible amount, and
+  Approve / Reject), **History** (filter by status) and **Stats** (automation rate, totals, top
+  rules).
+
+```bash
+docker compose up -d --build        # postgres + api :8000 + web :5173
+# or, for development with hot reload (stop the web container first):
+cd web && pnpm install && pnpm dev  # http://localhost:5173
+cd web && pnpm test && pnpm run lint && pnpm run build
+```
+
+The browser calls the API at `VITE_API_URL` (default `http://localhost:8000`); the API accepts
+that one origin (`WEB_ORIGIN`).
 
 ## API
 

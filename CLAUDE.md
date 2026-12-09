@@ -6,15 +6,16 @@ phase and keep going. Commit each finished step. Design choices go in `DECISIONS
 
 ## Stack
 Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, anthropic SDK
-(default `claude-haiku-5-5`), Stripe SDK, httpx; respx in tests. Later: React in `web/`.
+(default `claude-haiku-5-5`), Stripe SDK, httpx; respx in tests. `web/`: Vite+React+TS, Tailwind, pnpm.
 
 ## Commands
-- `uv sync`; `uv run pytest -q` (offline); `uv run ruff check . && uv run ruff format --check .`
-- `uv run mypy agent api db scripts settings.py tests` — types (strict)
+- `uv run pytest -q` (offline); `uv run ruff check . && uv run ruff format --check .`;
+  `uv run mypy agent api db scripts settings.py tests` (strict)
 - `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100`
 - `uv run python scripts/seed.py` — seed Stripe + Shopify + DB (real test creds, ~12 min)
 - `uv run python -m agent.run "text" email` — one ticket end to end (needs LLM key)
-- `docker compose up -d --build` — postgres + api :8000; `docker compose exec postgres psql -U refund`
+- `docker compose up -d --build` — postgres, api :8000, web :5173; `docker compose exec postgres psql -U refund`
+- `cd web && pnpm dev | pnpm test | pnpm run lint | pnpm run build` (build runs `tsc -b`)
 
 ## Layout
 - `settings.py` — env config, refuses non-test Stripe keys
@@ -26,14 +27,14 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `agent/tools/` — Shopify (`get_order`), Stripe (`create_refund`, `get_refunds`)
 - `db/repo.py` — all SQL (`save_refund` never overwrites refunding/refunded)
 - `scripts/seed.py` — 49 scenarios; `tests/fakes.py` — in-memory repo/Shopify/LLM
+- `web/src/` — `CustomerPage`, `admin/` (tabs, `CaseDrawer`, `session.ts` hooks), `lib/api.ts`
 
 ## Rules (from spec)
 - LLM parses/replies only; `check_policy()` decides; money moves only in `refund` (`refund-{id}` key).
 - Integer minor units; no secrets in code/logs; external calls: 10 s timeout, ≤2 retries.
 
 ## Gotchas
-- Stripe prefers `httpx2` (pulled in by anthropic); respx only mocks `httpx`, so tests build
-  Stripe via `tests.fakes.stripe_for_respx()`.
-- `order_id` everywhere = Shopify order number ("1043"), not Shopify's internal id.
+- Stripe prefers `httpx2`; respx only mocks `httpx`: tests use `tests.fakes.stripe_for_respx()`.
+- `order_id` = Shopify order number ("1043"); money is integer minor units in the UI too.
 - Tests swap `agent.nodes.repo`/`api.main.repo` for `FakeRepo`; API tests pass a fake runtime
   to `create_app`; `test_restart.py` uses real Postgres + the saver (skips if it's down).

@@ -26,5 +26,12 @@ services:
       postgres:
         condition: service_healthy
 
+  web:  # the built frontend; use either this or `pnpm dev` (both on :5173)
+    build: web
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
 volumes:
   pgdata:

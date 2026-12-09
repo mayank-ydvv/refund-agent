@@ -178,3 +178,13 @@ Choices made where the spec was open or where it was deliberately departed from.
   `Settings` on the first request (`api/cors.py`), because settings load at startup.
 - `/refunds?status=` filters history (index `refunds_status_created` keeps the keyset scan);
   `/stats` adds amounts per status, the currency and the top 5 decision rules.
+- **No router, fetch library or UI kit.** Two paths (`/`, `/admin`) are a `pathname` check;
+  data loading is two small hooks (`useLoad`, `usePaged`) whose loading state is derived from
+  "has the result for this request arrived", not set inside effects.
+- **Admin key lives in React state only**: never storage or the URL; any 401 drops it and
+  shows the key form again. The reviewer's name is asked for once and sent with each decision.
+- **Amounts are typed as text and parsed to integer minor units** by splitting digits
+  (`parseMinor`), never through floats; the approve button is disabled above the eligible
+  amount (the API also caps it).
+- **Compose `web`** is nginx serving the build, with an SPA fallback so `/admin` survives a
+  refresh. It uses :5173 like `pnpm dev`, so the API's single allowed origin fits both.
