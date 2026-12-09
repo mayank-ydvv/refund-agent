@@ -14,8 +14,8 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100`
 - `uv run python scripts/seed.py` — seed Stripe + Shopify + DB (real test creds, ~12 min)
 - `uv run python -m agent.run "text" email` — one ticket end to end (needs LLM key)
-- `docker compose up -d --build` — postgres, api :8000, web :5173; `docker compose exec postgres psql -U refund`
-- `cd web && pnpm dev | pnpm test | pnpm run lint | pnpm run build` (build runs `tsc -b`)
+- `docker compose up -d --build` — postgres, api :8000, web :5173; web dev: `cd web && pnpm dev`
+  (checks: `pnpm test`, `pnpm run lint`, `pnpm run build` which runs `tsc -b`)
 
 ## Layout
 - `settings.py` — env config, refuses non-test Stripe keys
@@ -23,8 +23,7 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `agent/policy.py` — `check_policy()` (pure); `agent/state.py` — graph `State`
 - `agent/nodes.py` — `Nodes` (parse…notify) over `Deps`; reply facts/templates
 - `agent/graph.py` — `build_graph`, `start_ticket`/`resume_ticket`, `open_deps`
-- `agent/llm.py` — `AnthropicLLM` / `OpenAICompatibleLLM`, `ParsedRequest`
-- `agent/tools/` — Shopify (`get_order`), Stripe (`create_refund`, `get_refunds`)
+- `agent/llm.py` — Anthropic / OpenAI-compatible adapters; `agent/tools/` — Shopify, Stripe
 - `db/repo.py` — all SQL (`save_refund` never overwrites refunding/refunded)
 - `scripts/seed.py` — 49 scenarios; `tests/fakes.py` — in-memory repo/Shopify/LLM
 - `web/src/` — `CustomerPage`, `admin/` (tabs, `CaseDrawer`, `session.ts` hooks), `lib/api.ts`
