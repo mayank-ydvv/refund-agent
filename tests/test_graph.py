@@ -124,3 +124,17 @@ async def test_review_reject(fake_repo: FakeRepo) -> None:
         "rejected_by_reviewer",
         "maya",
     )
+
+
+@respx.mock
+async def test_second_ticket_cannot_hijack_a_paused_case(fake_repo: FakeRepo) -> None:
+    respx.get(REFUNDS_URL).respond(json=NO_REFUNDS)
+    create = respx.post(REFUNDS_URL).respond(json=stripe_refund(505_000))
+    graph, thread_id = await pause_high_value(fake_repo)
+    other = graph_for(FakeLLM(parses=[parsed()]), price=500_000)
+    second = await start_ticket(other, "#1004 refund me", "x@evil.com")
+    assert second["status"] == "error"
+    assert fake_repo.refunds["1004"].thread_id == thread_id  # still the paused case's row
+    result = await resume_ticket(graph, thread_id, {"approve": True, "by": "maya"})
+    assert result["status"] == "refunded"
+    assert create.call_count == 1

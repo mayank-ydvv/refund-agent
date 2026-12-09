@@ -131,3 +131,19 @@ def test_make_llm_picks_provider(
 ) -> None:
     monkeypatch.setenv("LLM_PROVIDER", provider)
     assert isinstance(make_llm(Settings()), kind)
+
+
+@respx.mock
+async def test_openai_truncated_reply_is_an_error() -> None:
+    reply = chat_reply("Dear cust")
+    reply["choices"][0]["finish_reason"] = "length"
+    respx.post(URL).respond(json=reply)
+    with pytest.raises(LLMError, match="max tokens"):
+        await openai_llm().write("sys", "facts")
+
+
+async def test_anthropic_truncated_reply_is_an_error() -> None:
+    blocks = [SimpleNamespace(type="text", text="Dear cust")]
+    messages = FakeMessages(SimpleNamespace(content=blocks, stop_reason="max_tokens"))
+    with pytest.raises(LLMError):
+        await anthropic_llm(messages).write("sys", "facts")

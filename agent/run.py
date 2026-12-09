@@ -13,6 +13,7 @@ import sys
 from langgraph.checkpoint.memory import InMemorySaver
 from psycopg_pool import AsyncConnectionPool
 
+from agent import log
 from agent.graph import build_graph, open_deps, start_ticket
 from agent.nodes import Nodes
 from db import repo
@@ -20,6 +21,7 @@ from settings import Settings
 
 
 async def main(text: str, email: str) -> int:
+    log.configure()
     settings = Settings()
     async with AsyncConnectionPool(settings.database_url, min_size=1, max_size=4) as pool:
         async with pool.connection() as conn:

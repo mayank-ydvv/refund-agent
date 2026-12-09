@@ -16,6 +16,7 @@ from langgraph.types import interrupt
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent import log
 from agent.llm import LLM, LLMError, ParsedRequest
 from agent.policy import Cents, Order, PolicyConfig, RefundRequest, check_policy
 from agent.state import State
@@ -180,6 +181,7 @@ class Nodes:
     async def _audit(self, state: State, node: str, payload: dict[str, Any]) -> None:
         async with self.d.pool.connection() as conn:
             await repo.append_audit(conn, state["thread_id"], node, payload, state.get("order_id"))
+        log.event(f"node.{node}", state["thread_id"], order_id=state.get("order_id"), out=payload)
 
     def _row(self, state: State, status: repo.RefundStatus, amount: int) -> repo.RefundRow:
         return repo.RefundRow(
@@ -201,8 +203,8 @@ class Nodes:
                 parsed = await self.d.llm.extract(PARSE_SYSTEM, wrap_customer_text(state["text"]))
                 update = validate_parsed(parsed)
                 break
-            except (LLMError, ValueError):
-                continue
+            except (LLMError, ValueError) as exc:
+                log.failure("parse.invalid", state["thread_id"], exc)
         if "error" not in update and update.get("order_id") is None:
             update["error"] = "missing_order_id"
         await self._audit(state, "parse", dict(update))
@@ -214,7 +216,8 @@ class Nodes:
             order = await self.d.shopify.get_order(str(state["order_id"]))
         except OrderNotFound:
             update = {"error": "order_not_found"}
-        except ShopifyError:
+        except ShopifyError as exc:
+            log.failure("shopify.failed", state["thread_id"], exc)
             update = {"error": "shopify_unavailable"}
         else:
             async with self.d.pool.connection() as conn:
@@ -236,7 +239,8 @@ class Nodes:
             try:
                 refunds = await stripe_client.get_refunds(self.d.stripe, payment_intent)
                 stripe_prior = stripe_client.refunded_total(refunds)
-            except stripe.StripeError:
+            except stripe.StripeError as exc:
+                log.failure("stripe.list_failed", state["thread_id"], exc)
                 update["error"] = "stripe_unavailable"
         update["prior_refunded"] = max(db_prior, stripe_prior)
         await self._audit(state, "verify", {**update, "db_prior": db_prior})
@@ -268,10 +272,10 @@ class Nodes:
                 status: repo.RefundStatus = (
                     "pending_review" if decision.outcome == "review" else "rejected"
                 )
-                await repo.save_refund(
-                    conn, self._row({**state, **update}, status, decision.amount)
-                )
-            if decision.outcome == "review":
+                row = self._row({**state, **update}, status, decision.amount)
+                if not await repo.save_refund(conn, row):
+                    update["error"] = "refund_in_progress"  # order taken by another run
+            if decision.outcome == "review" and "error" not in update:
                 update["message"] = template_reply(reply_facts(update, self.d.currency))
             await repo.append_audit(
                 conn, state["thread_id"], "policy", dict(update), state.get("order_id")
@@ -336,7 +340,8 @@ class Nodes:
             refund = await stripe_client.create_refund(
                 self.d.stripe, payment_intent, state["amount"], order_id, state["rule"]
             )
-        except stripe.StripeError:
+        except stripe.StripeError as exc:
+            log.failure("stripe.refund_failed", state["thread_id"], exc, order_id=order_id)
             refund = None
         ok = refund is not None and refund.status in stripe_client.COUNTS_AS_REFUNDED
         async with self.d.pool.connection() as conn:
@@ -352,7 +357,8 @@ class Nodes:
         try:
             message = await self.d.llm.write(NOTIFY_SYSTEM, facts_prompt(facts))
             source = "llm"
-        except LLMError:
+        except LLMError as exc:
+            log.failure("llm.reply_failed", state["thread_id"], exc)
             message = template_reply(facts)
             source = "template"
         payload = {

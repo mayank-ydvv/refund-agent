@@ -116,3 +116,11 @@ Choices made where the spec was open or where it was deliberately departed from.
 - **Stripe's HTTP client is injectable** (`make_client(key, http_client)`): Stripe 17 prefers
   `httpx2` once installed (anthropic depends on it) and respx can't see `httpx2`, so tests pass a
   client built on `httpx`. Production uses Stripe's default.
+- **A case waiting for review belongs to its run.** `save_refund` also refuses to overwrite a
+  `pending_review` row from another thread, so a second ticket (a duplicate, or someone with
+  the wrong email) gets `refund_in_progress` instead of knocking the paused case out of the
+  review queue or replacing its `thread_id`.
+- **A reply cut off at max tokens counts as an LLM failure** (template reply instead).
+- **JSON logs on stderr** (`agent/log.py`), one per node with `thread_id`. Swallowed external
+  errors are logged by type and HTTP status only, because error messages can echo key
+  fragments.

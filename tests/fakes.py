@@ -89,7 +89,10 @@ class FakeRepo:
 
     async def save_refund(self, _: None, row: repo.RefundRow) -> bool:
         current = self.refunds.get(row.order_id)
-        if current and current.status in repo.MONEY_MOVED:
+        if current and (
+            current.status in repo.MONEY_MOVED
+            or (current.status == "pending_review" and current.thread_id != row.thread_id)
+        ):
             return False
         self.refunds[row.order_id] = row
         return True

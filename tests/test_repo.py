@@ -111,3 +111,11 @@ async def test_append_audit_stores_json_payload(conn: AsyncConnection[Any]) -> N
         "SELECT order_id, node, payload FROM audit_log WHERE thread_id = 't-1'"
     )
     assert await cur.fetchone() == ("2003", "policy", {"rule": "over_limit", "amount": 5})
+
+
+async def test_pending_review_belongs_to_its_thread(conn: AsyncConnection[Any]) -> None:
+    paused = refund("2004", "pending_review")
+    assert await repo.save_refund(conn, paused)
+    intruder = repo.RefundRow("2004", "x@evil.com", 0, "rejected", "t-other")
+    assert not await repo.save_refund(conn, intruder)
+    assert await repo.save_refund(conn, refund("2004", "refunding"))  # same thread resumes

@@ -116,12 +116,18 @@ async def upsert_refund(conn: AsyncConnection[Any], row: RefundRow) -> None:
 
 
 async def save_refund(conn: AsyncConnection[Any], row: RefundRow) -> bool:
-    """Write a decision unless money already moved for this order (status refunding/refunded).
+    """Write a decision unless the order is taken: money already moved (refunding/refunded),
+    or another run's case is waiting for review.
 
-    Returns False when blocked, so a second run can never overwrite or repeat a refund.
+    Returns False when blocked, so a second ticket can neither repeat a refund nor knock a
+    paused case out of the review queue.
     """
     cur = await conn.execute(
-        _UPSERT_REFUND + " WHERE refunds.status <> ALL(%s) RETURNING order_id",
+        _UPSERT_REFUND
+        + """ WHERE refunds.status <> ALL(%s)
+                AND NOT (refunds.status = 'pending_review'
+                         AND refunds.thread_id <> EXCLUDED.thread_id)
+              RETURNING order_id""",
         (*_refund_params(row), list(MONEY_MOVED)),
     )
     return await cur.fetchone() is not None

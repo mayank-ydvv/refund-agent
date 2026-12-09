@@ -93,7 +93,7 @@ class AnthropicLLM:
         except anthropic.APIError as exc:
             raise LLMError(f"anthropic: {type(exc).__name__}") from exc
         text = "".join(block.text for block in msg.content if block.type == "text").strip()
-        if msg.stop_reason == "refusal" or not text:
+        if msg.stop_reason in ("refusal", "max_tokens") or not text:
             raise LLMError(f"anthropic: no reply (stop_reason={msg.stop_reason})")
         return text
 
@@ -129,10 +129,12 @@ class OpenAICompatibleLLM:
                 if resp.status_code not in RETRYABLE_STATUS or last:
                     if resp.is_error:
                         raise LLMError(f"openai-compatible: HTTP {resp.status_code}")
-                    message = resp.json()["choices"][0]["message"]
-                    if not message.get("content"):
+                    choice = resp.json()["choices"][0]
+                    if choice.get("finish_reason") == "length":
+                        raise LLMError("openai-compatible: reply cut off at max tokens")
+                    if not choice["message"].get("content"):
                         raise LLMError("openai-compatible: empty or refused reply")
-                    return str(message["content"])
+                    return str(choice["message"]["content"])
             await self._sleep(0.5 * 2**attempt)
         raise LLMError("openai-compatible: retries exhausted")
 
@@ -167,6 +169,7 @@ class OpenAICompatibleLLM:
                     {"role": "system", "content": system},
                     {"role": "user", "content": prompt},
                 ],
+                "max_tokens": MAX_TOKENS,
             }
         )
         return content.strip()
