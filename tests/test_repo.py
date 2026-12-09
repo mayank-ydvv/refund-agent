@@ -6,7 +6,6 @@ Skipped when no database is reachable, so `pytest -q` still runs offline.
 import os
 import uuid
 from collections.abc import AsyncIterator
-from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -16,7 +15,6 @@ from psycopg import AsyncConnection, sql
 from db import repo
 
 DB_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://refund:refund@localhost:5432/refund")
-SCHEMA_SQL = (Path(__file__).resolve().parent.parent / "db" / "schema.sql").read_text()
 
 
 @pytest.fixture
@@ -28,7 +26,7 @@ async def conn() -> AsyncIterator[AsyncConnection[Any]]:
     schema = sql.Identifier(f"test_{uuid.uuid4().hex[:12]}")
     await c.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
     await c.execute(sql.SQL("SET search_path TO {}").format(schema))
-    await c.execute(SCHEMA_SQL)  # trusted local file
+    await repo.apply_schema(c)
     try:
         yield c
     finally:

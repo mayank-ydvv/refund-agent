@@ -23,7 +23,9 @@ ORDER_FIELDS = (
 
 
 class ShopifyError(Exception):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class OrderNotFound(ShopifyError):
@@ -134,7 +136,7 @@ class ShopifyClient:
             },
         )
         if resp.status_code != 200:
-            raise ShopifyError(f"token request failed: HTTP {resp.status_code}")
+            raise ShopifyError(f"token request failed: HTTP {resp.status_code}", resp.status_code)
         body = resp.json()
         self._token = str(body["access_token"])
         self._token_expires = time.monotonic() + int(body["expires_in"]) - TOKEN_REFRESH_MARGIN_S
@@ -175,9 +177,9 @@ class ShopifyClient:
             method, f"{self._base}/{path}", params=params, json=json, headers=headers
         )
         if resp.status_code == 404:
-            raise OrderNotFound(path)
+            raise OrderNotFound(path, status=404)
         if resp.status_code >= 400:
-            raise ShopifyError(f"{method} {path}: HTTP {resp.status_code}")
+            raise ShopifyError(f"{method} {path}: HTTP {resp.status_code}", resp.status_code)
         body: dict[str, Any] = resp.json() if resp.content else {}
         return body
 

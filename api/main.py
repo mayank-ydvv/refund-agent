@@ -1,6 +1,5 @@
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
@@ -8,9 +7,8 @@ from fastapi.responses import JSONResponse
 from psycopg_pool import AsyncConnectionPool
 
 from api.deps import DB_TIMEOUT_S, get_pool, make_pool
+from db import repo
 from settings import Settings
-
-SCHEMA_PATH = Path(__file__).resolve().parent.parent / "db" / "schema.sql"
 
 PoolFactory = Callable[[str], AsyncConnectionPool]
 
@@ -23,7 +21,7 @@ def create_app(pool_factory: PoolFactory = make_pool, apply_schema: bool = True)
         await pool.open()
         if apply_schema:
             async with pool.connection() as conn:
-                await conn.execute(SCHEMA_PATH.read_text())  # trusted local file
+                await repo.apply_schema(conn)
         app.state.settings = settings
         app.state.pool = pool
         yield

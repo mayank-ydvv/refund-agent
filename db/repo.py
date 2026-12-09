@@ -1,12 +1,14 @@
 """All SQL lives here. Every query is a primary-key or indexed lookup."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from psycopg import AsyncConnection
 
 RefundStatus = Literal["pending_review", "refunding", "refunded", "rejected", "failed"]
 MONEY_MOVED = ("refunding", "refunded")
+SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 
 
 def normalize_email(email: str) -> str:
@@ -25,6 +27,11 @@ class RefundRow:
     decision_rule: str | None = None
     stripe_refund_id: str | None = None
     reviewed_by: str | None = None
+
+
+async def apply_schema(conn: AsyncConnection[Any]) -> None:
+    """Idempotent: CREATE ... IF NOT EXISTS and ON CONFLICT DO NOTHING throughout."""
+    await conn.execute(SCHEMA_PATH.read_text())  # trusted local file
 
 
 async def load_policy_config(conn: AsyncConnection[Any]) -> dict[str, Any]:
