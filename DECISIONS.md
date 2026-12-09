@@ -162,3 +162,9 @@ Choices made where the spec was open or where it was deliberately departed from.
   `metadata.order_id` finds the row and records both id and status. Every change is written to
   `audit_log` under the case's thread (node `webhook`).
 - Unknown refunds (made outside the agent) are acknowledged and ignored.
+- **Out-of-order events.** Stripe doesn't guarantee delivery order, so a `failed` row only
+  changes on a settled status (`succeeded`/`failed`/`canceled`); a late `pending` can't turn a
+  failure back into `refunded`.
+- **Customers see a refund that failed after the run.** The run's checkpoint ends at
+  `refunded`; `GET /refund-requests/{id}` (and the admin case view) check the run's `refunds`
+  row and show `failed` with a "we'll contact you" message when the webhook has failed it.

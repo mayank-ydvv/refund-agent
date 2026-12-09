@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
@@ -233,17 +233,32 @@ async def reconcile_refund(
     stripe_refund_id: str,
     order_id: str | None,
     status: FinalStatus,
+    settled: bool,
 ) -> tuple[str, str] | None:
     """Apply Stripe's view of a refund. Matches by refund id, or, for a run that stopped
     between the Stripe call and recording its id, by order in `refunding`.
+    Events can arrive out of order, so a `failed` row changes only on a settled
+    Stripe status (succeeded/failed/canceled), never on a late `pending`.
     Returns (order_id, thread_id) of the updated row, or None if no row matched.
     """
     cur = await conn.execute(
         """UPDATE refunds SET status = %s, stripe_refund_id = %s, updated_at = now()
-           WHERE stripe_refund_id = %s
-              OR (order_id = %s AND stripe_refund_id IS NULL AND status = 'refunding')
+           WHERE (stripe_refund_id = %s
+                  OR (order_id = %s AND stripe_refund_id IS NULL AND status = 'refunding'))
+             AND (status <> 'failed' OR %s)
            RETURNING order_id, thread_id""",
-        (status, stripe_refund_id, stripe_refund_id, order_id),
+        (status, stripe_refund_id, stripe_refund_id, order_id, settled),
     )
     row = await cur.fetchone()
     return None if row is None else (str(row[0]), str(row[1]))
+
+
+async def refund_status(
+    conn: AsyncConnection[Any], order_id: str, thread_id: str
+) -> RefundStatus | None:
+    """Status of the refunds row this run owns (the webhook may have changed it)."""
+    cur = await conn.execute(
+        "SELECT status FROM refunds WHERE order_id = %s AND thread_id = %s", (order_id, thread_id)
+    )
+    row = await cur.fetchone()
+    return None if row is None else cast(RefundStatus, row[0])

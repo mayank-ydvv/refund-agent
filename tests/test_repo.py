@@ -161,9 +161,12 @@ async def test_advisory_lock_is_exclusive_per_thread(conn: AsyncConnection[Any])
 async def test_reconcile_refund_by_id_or_stuck_order(conn: AsyncConnection[Any]) -> None:
     await repo.upsert_refund(conn, refund("501", "refunded"))
     await repo.finish_refund(conn, "501", "refunded", "re_501")
-    assert await repo.reconcile_refund(conn, "re_501", None, "failed") == ("501", "t-501")
+    assert await repo.reconcile_refund(conn, "re_501", None, "failed", True) == ("501", "t-501")
+    assert await repo.reconcile_refund(conn, "re_501", None, "refunded", False) is None  # stale
     await repo.save_refund(conn, refund("502", "refunding"))
-    assert await repo.reconcile_refund(conn, "re_502", "502", "refunded") == ("502", "t-502")
-    assert await repo.reconcile_refund(conn, "re_other", "503", "refunded") is None
+    assert await repo.reconcile_refund(conn, "re_502", "502", "refunded", False) == ("502", "t-502")
+    assert await repo.reconcile_refund(conn, "re_other", "503", "refunded", True) is None
+    assert await repo.refund_status(conn, "501", "t-501") == "failed"
+    assert await repo.refund_status(conn, "501", "t-other") is None
     cur = await conn.execute("SELECT status, stripe_refund_id FROM refunds ORDER BY order_id")
     assert await cur.fetchall() == [("failed", "re_501"), ("refunded", "re_502")]

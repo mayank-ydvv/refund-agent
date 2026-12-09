@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent import log
 from agent.graph import load_ticket, public_view, resume_ticket, start_ticket
 from agent.policy import Cents, Order
+from agent.state import State
 from api import webhooks
 from api.deps import (
     DB_TIMEOUT_S,
@@ -30,6 +31,10 @@ from db import repo
 from settings import Settings
 
 PAGE_MAX = 100
+REFUND_FAILED_TEXT = (
+    "We tried to refund you, but the payment provider could not complete it. "
+    "Our team has been alerted and will contact you shortly."
+)
 RuntimeDep = Annotated[Runtime, Depends(get_runtime)]
 Admin = [Depends(require_admin)]
 
@@ -84,6 +89,18 @@ def order_summary(order: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def with_refund_status(rt: Runtime, view: dict[str, Any], state: State) -> dict[str, Any]:
+    """The run ends at `refunded`; a later Stripe webhook may have failed the refund."""
+    order_id = state.get("order_id")
+    if view["status"] != "refunded" or not order_id:
+        return view
+    async with rt.pool.connection() as conn:
+        status = await repo.refund_status(conn, order_id, view["thread_id"])
+    if status != "failed":
+        return view
+    return {"thread_id": view["thread_id"], "status": "failed", "message": REFUND_FAILED_TEXT}
+
+
 def create_app(runtime_factory: RuntimeFactory = open_runtime) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -116,7 +133,7 @@ def create_app(runtime_factory: RuntimeFactory = open_runtime) -> FastAPI:
         ticket = await load_ticket(rt.graph, str(thread_id))
         if ticket is None:
             raise HTTPException(status_code=404, detail="unknown request")
-        return public_view(str(thread_id), *ticket)
+        return await with_refund_status(rt, public_view(str(thread_id), *ticket), ticket[0])
 
     @app.get("/reviews", dependencies=Admin)
     async def list_reviews(
@@ -135,10 +152,11 @@ def create_app(runtime_factory: RuntimeFactory = open_runtime) -> FastAPI:
         if ticket is None:
             raise HTTPException(status_code=404, detail="unknown case")
         state, pending = ticket
+        view = await with_refund_status(rt, public_view(str(thread_id), state, pending), state)
         async with rt.pool.connection() as conn:
             trail = await repo.audit_trail(conn, str(thread_id))
         return {
-            **public_view(str(thread_id), state, pending),
+            **view,
             "pending": pending,
             "email": state.get("email"),
             "text": state.get("text"),

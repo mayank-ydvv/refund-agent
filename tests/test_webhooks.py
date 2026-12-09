@@ -8,11 +8,16 @@ from typing import Any
 
 import pytest
 
-from db.repo import RefundRow
+from db.repo import RefundRow, RefundStatus
 from tests.fakes import EMAIL, FakeLLM, FakeRepo
 from tests.test_api import app_with
 
 SECRET = "whsec_abc"  # conftest TEST_ENV
+
+
+def ours(status: RefundStatus) -> RefundRow:
+    """Our row for order 1004, already linked to Stripe refund re_1."""
+    return RefundRow("1004", EMAIL, 100, status, "t1", stripe_refund_id="re_1")
 
 
 def sign(payload: bytes, secret: str = SECRET, at: int | None = None) -> str:
@@ -48,9 +53,7 @@ def post(payload: bytes, signature: str | None) -> Any:
 def test_bad_signatures_are_rejected(
     env: dict[str, str], api_repo: FakeRepo, signature: str | None
 ) -> None:
-    api_repo.refunds["1004"] = RefundRow(
-        "1004", EMAIL, 100, "refunded", "t1", stripe_refund_id="re_1"
-    )
+    api_repo.refunds["1004"] = ours("refunded")
     resp = post(event(status="failed"), signature)
     assert resp.status_code == 400
     assert api_repo.refunds["1004"].status == "refunded"
@@ -62,9 +65,7 @@ def test_tampered_body_is_rejected(env: dict[str, str], api_repo: FakeRepo) -> N
 
 
 def test_failed_refund_is_reconciled_and_audited(env: dict[str, str], api_repo: FakeRepo) -> None:
-    api_repo.refunds["1004"] = RefundRow(
-        "1004", EMAIL, 100, "refunded", "t1", stripe_refund_id="re_1"
-    )
+    api_repo.refunds["1004"] = ours("refunded")
     payload = event(status="failed", metadata={"order_id": "1004"})
     resp = post(payload, sign(payload))
     assert resp.json() == {"received": True, "handled": True}
@@ -100,3 +101,10 @@ def test_other_events_are_acknowledged_but_ignored(
     resp = post(payload, sign(payload))
     assert resp.status_code == 200
     assert resp.json() == {"received": True, "handled": False}
+
+
+def test_late_pending_event_cannot_undo_a_failure(env: dict[str, str], api_repo: FakeRepo) -> None:
+    api_repo.refunds["1004"] = ours("failed")
+    stale = event(status="pending")
+    assert post(stale, sign(stale)).json()["handled"] is False
+    assert api_repo.refunds["1004"].status == "failed"

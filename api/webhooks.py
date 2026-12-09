@@ -11,6 +11,7 @@ from db import repo
 
 REFUND_EVENTS = frozenset({"refund.updated", "charge.refund.updated"})
 FAILED_STATUSES = frozenset({"failed", "canceled"})
+SETTLED_STATUSES = FAILED_STATUSES | {"succeeded"}  # Stripe won't change these again
 
 router = APIRouter()
 
@@ -37,12 +38,14 @@ async def stripe_webhook(
     if event.type not in REFUND_EVENTS:
         return {"received": True, "handled": False}
     refund: dict[str, Any] = event.data.object.to_dict()  # recursive: metadata is a dict too
-    status = our_status(refund.get("status") or "")
+    stripe_status = refund.get("status") or ""
+    status = our_status(stripe_status)
     if status is None:
         return {"received": True, "handled": False}
     order_id = (refund.get("metadata") or {}).get("order_id")
     async with request.app.state.runtime.pool.connection() as conn:
-        matched = await repo.reconcile_refund(conn, refund["id"], order_id, status)
+        settled = stripe_status in SETTLED_STATUSES
+        matched = await repo.reconcile_refund(conn, refund["id"], order_id, status, settled)
         if matched:
             payload_out = {
                 "event": event.type,

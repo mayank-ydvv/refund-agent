@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -222,3 +223,16 @@ def test_bad_cursor_is_400(env: dict[str, str], api_repo: FakeRepo) -> None:
     with app_with(FakeLLM()) as c:
         assert c.get("/refunds?cursor=%%%", headers=ADMIN).status_code == 400
         assert c.get("/reviews?status=done", headers=ADMIN).status_code == 422
+
+
+def test_customer_sees_a_refund_that_failed_after_the_run(
+    env: dict[str, str], api_repo: FakeRepo, stripe_api: respx.Router
+) -> None:
+    with app_with(FakeLLM(parses=[parsed()])) as c:
+        tid = ask(c).json()["thread_id"]
+        api_repo.refunds["1004"] = replace(api_repo.refunds["1004"], status="failed")
+        body = c.get(f"/refund-requests/{tid}").json()
+        case = c.get(f"/reviews/{tid}", headers=ADMIN).json()
+    assert (body["status"], "amount" in body) == ("failed", False)
+    assert "could not complete" in body["message"]
+    assert case["status"] == "failed"
