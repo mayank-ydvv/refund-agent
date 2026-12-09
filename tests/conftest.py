@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 TEST_ENV = {
@@ -13,7 +15,7 @@ TEST_ENV = {
 
 
 @pytest.fixture
-def env(monkeypatch: pytest.MonkeyPatch, tmp_path: pytest.TempPathFactory) -> dict[str, str]:
+def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     """Isolated env: known variables only, and a cwd with no `.env` file."""
     monkeypatch.chdir(tmp_path)
     for key, value in TEST_ENV.items():
