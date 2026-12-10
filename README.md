@@ -5,9 +5,9 @@ fetches the order from Shopify, checks it against a refund policy written in Pyt
 auto-refunds through Stripe (test mode), pauses for human review, or rejects. Every step is
 logged to PostgreSQL.
 
-All eight build phases are in place. Still open: the live eval run, a full browser run of
-submit → review → approve, and a `stripe listen` check of the webhook (see
-[Evaluation](#evaluation)).
+All eight build phases are done and checked against the real test accounts: a CLI refund
+in Stripe, webhook status updates through `stripe listen`, submit → review → approve in the
+browser, and the eval below (32/32).
 
 ## Architecture
 
@@ -187,15 +187,17 @@ repeatable it changes three things:
 Cases that pause for review are answered from the label. The command exits 1 if a target is
 missed.
 
+Run on 2026-12-10 with `gemini-3.5-flash-lite` (`--rpm 12` for the free-tier quota):
+
 | Metric | Result | Target |
 | --- | --- | --- |
-| Decision accuracy | _pending first run_ | ≥ 95% |
-| Amount accuracy | _pending_ | 100% |
-| Extraction accuracy | _pending_ | ≥ 95% |
-| Unsafe refunds (auto-refund where the label says reject/review) | _pending_ | 0 |
-| Automation rate | _pending_ | report |
-| Median latency per ticket | _pending_ | report |
-| LLM cost per ticket | _pending_ | report |
+| Decision accuracy | **100%** (32/32) | ≥ 95% |
+| Amount accuracy | **100%** | 100% |
+| Extraction accuracy | **100%** | ≥ 95% |
+| Unsafe refunds (auto-refund where the label says reject/review) | **0** | 0 |
+| Automation rate | 81.2% (26 of 32 decided without a person) | report |
+| Median latency per ticket | 2.69 s | report |
+| LLM cost per ticket | ~237 input + ~82 output tokens; $0 on Gemini's free tier | report |
 
 ## Security
 
