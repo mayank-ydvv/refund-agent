@@ -210,3 +210,9 @@ Choices made where the spec was open or where it was deliberately departed from.
 - `decision_ok` needs the right outcome *and* the right rule, so an `unparseable` error doesn't
   count as `missing_order_id`. The runner checks that Shopify and Stripe reads reach the real
   APIs through the mock before running any ticket.
+- **Gemini via its OpenAI-compatible endpoint** (`LLM_PROVIDER=gemini`,
+  `https://generativelanguage.googleapis.com/v1beta/openai`), using the same adapter as OpenAI and
+  Groq, rather than a second SDK. Its structured output takes `response_format: json_schema`. Some
+  reports say Gemini can ignore parts of a schema, so the reply is still validated with
+  `ParsedRequest` and a bad one is an `LLMError`. The eval has no Gemini price, so it reports no
+  cost for it.

@@ -130,7 +130,12 @@ async def test_anthropic_write_joins_text_blocks() -> None:
 
 @pytest.mark.parametrize(
     ("provider", "kind"),
-    [("anthropic", AnthropicLLM), ("openai", OpenAICompatibleLLM), ("groq", OpenAICompatibleLLM)],
+    [
+        ("anthropic", AnthropicLLM),
+        ("openai", OpenAICompatibleLLM),
+        ("groq", OpenAICompatibleLLM),
+        ("gemini", OpenAICompatibleLLM),
+    ],
 )
 def test_make_llm_picks_provider(
     env: dict[str, str], monkeypatch: pytest.MonkeyPatch, provider: str, kind: type
@@ -164,3 +169,20 @@ async def test_openai_counts_token_usage() -> None:
     await llm.write("sys", "facts")
     await llm.write("sys", "facts")
     assert (llm.usage.input_tokens, llm.usage.output_tokens) == (100, 14)
+
+
+@respx.mock
+async def test_gemini_goes_to_its_openai_compatible_endpoint(
+    env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "gemini-3.8-flash")
+    route = respx.post(
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    ).respond(json=chat_reply(json.dumps(GOOD)))
+    llm = make_llm(Settings())
+    assert await llm.extract("sys", "text") == ParsedRequest.model_validate(GOOD)
+    body = json.loads(route.calls[0].request.content)
+    assert body["model"] == "gemini-3.8-flash"
+    assert body["response_format"]["type"] == "json_schema"
+    await llm.aclose()

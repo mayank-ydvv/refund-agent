@@ -23,6 +23,7 @@ RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 OPENAI_COMPATIBLE_URLS = {
     "openai": "https://api.openai.com/v1",
     "groq": "https://api.groq.com/openai/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
 }
 
 

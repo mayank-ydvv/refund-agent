@@ -23,7 +23,7 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `agent/policy.py` — `check_policy()` (pure); `agent/state.py` — graph `State`
 - `agent/nodes.py` — `Nodes` (parse…notify) over `Deps`; reply facts/templates
 - `agent/graph.py` — `build_graph`, `start_ticket`/`resume_ticket`, `open_deps`
-- `agent/llm.py` — Anthropic / OpenAI-compatible adapters; `agent/tools/` — Shopify, Stripe
+- `agent/llm.py` — Anthropic / OpenAI-compatible (openai, groq, gemini); `agent/tools/` — Shopify, Stripe
 - `db/repo.py` — all SQL (`save_refund` never overwrites refunding/refunded)
 - `scripts/seed.py` — 49 scenarios; `evals/` — tickets, runner (dry-run refunds, temp schema)
 - `web/src/` — `CustomerPage`, `admin/` (tabs, `CaseDrawer`, `session.ts` hooks), `lib/api.ts`

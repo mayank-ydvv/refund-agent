@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     shopify_client_id: str | None = None  # Dev Dashboard app, client credentials grant
     shopify_client_secret: SecretStr | None = None
     shopify_api_version: str = "2026-10"
-    llm_provider: Literal["anthropic", "openai", "groq"] = "anthropic"
+    llm_provider: Literal["anthropic", "openai", "groq", "gemini"] = "anthropic"
     llm_model: str = "claude-haiku-5-5"
     llm_api_key: SecretStr
     admin_api_key: SecretStr

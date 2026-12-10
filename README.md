@@ -55,8 +55,9 @@ from a fixed list of facts, never from the customer's text.
 
 ## Test accounts
 
-**LLM:** `LLM_PROVIDER` is `anthropic` (default, model `claude-haiku-5-5`), `openai` or `groq`;
-put that provider's API key in `LLM_API_KEY`. The model only extracts fields from the message and
+**LLM:** `LLM_PROVIDER` is `anthropic` (default, model `claude-haiku-5-5`), `openai`, `groq` or
+`gemini` (set `LLM_MODEL`, e.g. `gemini-3.8-flash`; a key from Google AI Studio). Put that
+provider's API key in `LLM_API_KEY`. The model only extracts fields from the message and
 writes the reply; refunds are decided by code.
 
 **Stripe (test mode):** copy the test secret key (`sk_test_…`) from the Stripe dashboard into
