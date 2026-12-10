@@ -46,6 +46,7 @@ TICKETS = HERE / "tickets.jsonl"
 RESULTS = HERE / "results.json"
 STRIPE_REFUNDS = "https://api.stripe.com/v1/refunds"
 ANCHOR = "normal-01"  # its delivery date + its delivered_days_ago = when the seed ran
+PROBE = "refunded-1"  # seeded with a real Stripe refund
 PRICE_PER_MTOK = {"claude-haiku-5-5": (0.10, 0.50)}  # USD input/output, prompts ≤ 100K tokens
 TARGETS = {"decision_accuracy": 0.95, "amount_accuracy": 1.0, "extraction_accuracy": 0.95}
 
@@ -84,7 +85,8 @@ class Result:
 
     @property
     def decision_ok(self) -> bool:
-        return self.outcome == self.expected_outcome
+        """Right outcome for the right reason (an `unparseable` error isn't `missing_order_id`)."""
+        return self.outcome == self.expected_outcome and self.rule == self.expected_rule
 
     @property
     def amount_ok(self) -> bool:
@@ -265,10 +267,8 @@ async def main() -> int:
     llm = make_llm(settings)
     name, url = await copy_schema(settings.database_url)
     try:
-        numbers = {
-            key: number for key, (_, number, _) in (await existing_seed_orders(shopify)).items()
-        }
-        now = await seed_time(shopify, numbers, seeds)
+        seeded = await existing_seed_orders(shopify)
+        numbers = {key: number for key, (_, number, _) in seeded.items()}
         refunds = DryRunRefunds()
         http = stripe.HTTPXClient(timeout=stripe_client.TIMEOUT_S, _lib=httpx)  # respx sees httpx
         async with (
@@ -277,12 +277,19 @@ async def main() -> int:
         ):
             router.post(STRIPE_REFUNDS).mock(side_effect=refunds)
             router.route().pass_through()
+            stripe_api = stripe_client.make_client(
+                settings.stripe_secret_key.get_secret_value(), http
+            )
+            # Both reads go through the mock: fail here, not as 32 wrong answers.
+            now = await seed_time(shopify, numbers, seeds)
+            if not await stripe_client.get_refunds(stripe_api, seeded[PROBE][2]):
+                raise SystemExit(
+                    f"no Stripe refunds for {PROBE}: Stripe reads are not getting through"
+                )
             deps = Deps(
                 pool=pool,
                 shopify=shopify,
-                stripe=stripe_client.make_client(
-                    settings.stripe_secret_key.get_secret_value(), http
-                ),
+                stripe=stripe_api,
                 llm=llm,
                 currency=settings.currency.lower(),
                 now=lambda: now,

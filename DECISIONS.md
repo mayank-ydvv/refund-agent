@@ -203,3 +203,10 @@ Choices made where the spec was open or where it was deliberately departed from.
   reject/review/error. Review cases are answered from the label afterwards.
 - **Cost** comes from the adapters' token counts × the model's price per MTok
   (Haiku 5.5: $0.10 / $0.50 for prompts ≤ 100K tokens); unknown models report none.
+- **Seed orders reserved for live checks.** The tickets use `normal-01`–`normal-15`,
+  `normal-25` and `high-1/2/3/5`, and a real refund turns those tickets into
+  `already_refunded`. Manual checks that really refund use `normal-16`–`normal-23` (CLI) and
+  `high-4` (browser pause → approve).
+- `decision_ok` needs the right outcome *and* the right rule, so an `unparseable` error doesn't
+  count as `missing_order_id`. The runner checks that Shopify and Stripe reads reach the real
+  APIs through the mock before running any ticket.

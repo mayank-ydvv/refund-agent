@@ -46,6 +46,9 @@ def test_score_and_unsafe_refunds() -> None:
     assert metrics["automation_rate"] == 2 / 3
     assert metrics["llm_cost_per_ticket_usd"] == 0.0002  # 1000 x $0.10 + 200 x $0.50 per MTok
     assert not passed(metrics)
+    wrong_reason = result(expected_outcome="error", outcome="error", rule="unparseable",
+                          expected_rule="missing_order_id")  # fmt: skip
+    assert not wrong_reason.decision_ok
     assert passed(score([result()], "unknown-model"))
     assert score([result()], "unknown-model")["llm_cost_per_ticket_usd"] is None
 
