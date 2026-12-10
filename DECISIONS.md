@@ -216,3 +216,10 @@ Choices made where the spec was open or where it was deliberately departed from.
   reports say Gemini can ignore parts of a schema, so the reply is still validated with
   `ParsedRequest` and a bad one is an `LLMError`. The eval has no Gemini price, so it reports no
   cost for it.
+- **A blocked reject isn't an error.** Found in the live check: re-sending a request for an
+  order already refunded got "a refund is already being processed". The policy rejects it
+  (`already_refunded`), the `rejected` write is blocked by the `refunded` row, and that used to
+  become `refund_in_progress`. A reject moves no money, so only a blocked *review* is
+  `refund_in_progress` now; the reject keeps its real reason.
+- **Live default for Gemini: `gemini-3.5-flash-lite`.** `gemini-3.8-flash` returned 503 (high
+  demand) or took ~55 s per parse; flash-lite parsed in ~1.3 s and replied in ~0.5 s.

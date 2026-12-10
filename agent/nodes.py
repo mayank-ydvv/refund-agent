@@ -273,7 +273,10 @@ class Nodes:
                     "pending_review" if decision.outcome == "review" else "rejected"
                 )
                 row = self._row({**state, **update}, status, decision.amount)
-                if not await repo.save_refund(conn, row):
+                saved = await repo.save_refund(conn, row)
+                # A blocked reject moves no money: the row already there (refunded, refunding,
+                # or another run's review) stays, and the customer gets the real reason.
+                if not saved and decision.outcome == "review":
                     update["error"] = "refund_in_progress"  # order taken by another run
             if decision.outcome == "review" and "error" not in update:
                 update["message"] = template_reply(reply_facts(update, self.d.currency))

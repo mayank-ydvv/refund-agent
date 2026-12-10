@@ -133,7 +133,10 @@ async def test_second_ticket_cannot_hijack_a_paused_case(fake_repo: FakeRepo) ->
     graph, thread_id = await pause_high_value(fake_repo)
     other = graph_for(FakeLLM(parses=[parsed()]), price=500_000)
     second = await start_ticket(other, "#1004 refund me", "x@evil.com")
-    assert second["status"] == "error"
+    assert second["status"] == "rejected"  # identity_mismatch; the paused row stays
+    duplicate = graph_for(FakeLLM(parses=[parsed()]), price=500_000)
+    third = await start_ticket(duplicate, "#1004 refund me", EMAIL)
+    assert third["status"] == "error"  # would go to review too: refund_in_progress
     assert fake_repo.refunds["1004"].thread_id == thread_id  # still the paused case's row
     result = await resume_ticket(graph, thread_id, {"approve": True, "by": "maya"})
     assert result["status"] == "refunded"

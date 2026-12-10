@@ -187,8 +187,14 @@ async def test_policy_kill_switch_sends_to_review(fake_repo: FakeRepo) -> None:
 
 async def test_policy_never_overwrites_a_refunded_order(fake_repo: FakeRepo) -> None:
     fake_repo.refunds["1004"] = RefundRow("1004", EMAIL, 74_900, "refunded", "t0")
-    await nodes_with().policy(verified(prior_refunded=74_900))
+    update = await nodes_with().policy(verified(prior_refunded=74_900))
     assert fake_repo.refunds["1004"].status == "refunded"
+    # the customer hears the real reason, not "already being processed"
+    assert (update["decision"], update["rule"], "error" in update) == (
+        "reject",
+        "already_refunded",
+        False,
+    )
 
 
 # --- refund --------------------------------------------------------------------------------
