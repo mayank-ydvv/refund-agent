@@ -41,3 +41,17 @@ def test_shopify_needs_token_or_client_credentials(
     monkeypatch.setenv("SHOPIFY_CLIENT_ID", "client-id")
     monkeypatch.setenv("SHOPIFY_CLIENT_SECRET", "client-secret")
     assert Settings(_env_file=None).shopify_token is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "origin"),
+    [
+        ("refund-agent-web.onrender.com", "https://refund-agent-web.onrender.com"),
+        ("http://localhost:5173/", "http://localhost:5173"),
+    ],
+)
+def test_web_origin_gets_a_scheme(
+    env: dict[str, str], raw: str, origin: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("WEB_ORIGIN", raw)
+    assert Settings(_env_file=None).web_origin == origin

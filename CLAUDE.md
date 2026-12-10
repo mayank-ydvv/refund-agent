@@ -14,7 +14,7 @@ Python 3.12 + uv, FastAPI, psycopg 3 pool, Postgres 16, Compose. LangGraph 1.3, 
 - `uv run pytest -q tests/test_policy.py --cov=agent.policy --cov-branch --cov-fail-under=100`
 - `uv run python scripts/seed.py` — seed Stripe + Shopify + DB (real test creds, ~12 min)
 - `uv run python -m agent.run "text" email` — one ticket; `uv run python -m evals.run_eval` — eval
-- `docker compose up -d --build` — postgres, api :8000, web :5173; web dev: `cd web && pnpm dev`
+- Deploy: `render.yaml` Blueprint (README "Deploy"). `docker compose up -d --build` — postgres, api :8000, web :5173; web dev: `cd web && pnpm dev`
   (checks: `pnpm test`, `pnpm run lint`, `pnpm run build` which runs `tsc -b`)
 
 ## Layout

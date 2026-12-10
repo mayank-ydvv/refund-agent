@@ -166,6 +166,22 @@ curl -s localhost:8000/reviews/<thread_id> -H "X-Admin-Key: $ADMIN_API_KEY" \
   -H 'content-type: application/json' -d '{"approve": true, "reviewer": "you"}'
 ```
 
+## Deploy (Render)
+
+`render.yaml` is a Render Blueprint: a free Postgres, the API (this repo's `Dockerfile`) and
+the web app as a static site, all in Singapore. On Render: **New → Blueprint**, pick this repo,
+and fill in the secrets it asks for (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
+`SHOPIFY_STORE`, `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`, `LLM_API_KEY`). Render generates
+`ADMIN_API_KEY`; read it from the API service's Environment tab to open `/admin`.
+
+- Webhook: in the Stripe Dashboard (test mode) add an endpoint
+  `https://<api host>/webhooks/stripe` for `refund.updated` and `charge.refund.updated`, and use
+  its signing secret as `STRIPE_WEBHOOK_SECRET`.
+- Free tier: services sleep when idle (first request ~30 s) and the free database expires
+  after 30 days.
+- The link is public: anyone can create test-mode refunds on the seeded store. Requests are
+  rate-limited (10 a minute, shared by all visitors behind Render's proxy).
+
 ## Evaluation
 
 `evals/tickets.jsonl` holds 32 labelled tickets built on the seeded orders. They cover formal,

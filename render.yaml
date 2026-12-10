@@ -1,0 +1,81 @@
+# Render Blueprint: Postgres + the API (Docker) + the web app (static site).
+# Secrets are marked sync: false: Render asks for them when the Blueprint is created.
+databases:
+  - name: refund-agent-db
+    plan: free
+    region: singapore
+    databaseName: refund
+    user: refund
+
+services:
+  - type: web
+    name: refund-agent-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: refund-agent-db
+          property: connectionString
+      - key: WEB_ORIGIN
+        fromService:
+          name: refund-agent-web
+          type: web
+          property: host
+      - key: ADMIN_API_KEY
+        generateValue: true
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CURRENCY
+        value: inr
+      - key: SHOPIFY_STORE
+        sync: false
+      - key: SHOPIFY_API_VERSION
+        value: "2026-10"
+      - key: SHOPIFY_CLIENT_ID
+        sync: false
+      - key: SHOPIFY_CLIENT_SECRET
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+
+  - type: web
+    name: refund-agent-web
+    runtime: static
+    rootDir: web
+    buildCommand: npx --yes pnpm@12.5.1 install --frozen-lockfile && npx --yes pnpm@12.5.1 run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_URL
+        fromService:
+          name: refund-agent-api
+          type: web
+          property: host
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Frame-Options
+        value: DENY

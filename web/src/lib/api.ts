@@ -1,6 +1,12 @@
 /** Typed calls to the refund API. The admin key is passed per call, never stored. */
 
-const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
+/** Render passes the API's bare host (`x.onrender.com`); anything without a scheme is https. */
+export function apiBase(raw: string | undefined): string {
+  const url = (raw ?? 'http://localhost:8000').replace(/\/+$/, '')
+  return url.includes('://') ? url : `https://${url}`
+}
+
+const BASE = apiBase(import.meta.env.VITE_API_URL)
 
 export type TicketStatus = 'refunded' | 'pending_review' | 'rejected' | 'error' | 'failed'
 export type RefundStatus = 'pending_review' | 'refunding' | 'refunded' | 'rejected' | 'failed'

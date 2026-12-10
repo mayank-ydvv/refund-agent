@@ -34,6 +34,13 @@ class Settings(BaseSettings):
             raise ValueError("STRIPE_SECRET_KEY must be a test key (sk_test_ or rk_test_)")
         return value
 
+    @field_validator("web_origin")
+    @classmethod
+    def origin_with_scheme(cls, value: str) -> str:
+        """Render passes a bare host (`x.onrender.com`); a CORS origin needs the scheme."""
+        value = value.rstrip("/")
+        return value if "://" in value else f"https://{value}"
+
     @model_validator(mode="after")
     def require_shopify_auth(self) -> Self:
         if self.shopify_token is None and not (
