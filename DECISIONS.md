@@ -240,3 +240,8 @@ Choices made where the spec was open or where it was deliberately departed from.
 - **Rate limit stays per connecting IP.** Behind Render's proxy that IP is the proxy, so the
   10/min limit is shared by all visitors. Trusting `X-Forwarded-For` would let anyone spoof it;
   a shared limit also keeps the agent under Gemini's 15 requests/minute free quota.
+- **Payment link falls back to Shopify.** `order_payments` is filled by `seed.py` in the local
+  database; a new deploy starts empty, so the first live refund hit `payment_not_found`. The
+  fetch step now reads the `payment_intent` note attribute the store keeps on the order when the
+  table has no row (only `pi_…` values), and caches it. History-based rules (frequent refunder)
+  still count only refunds made through this deploy's database.

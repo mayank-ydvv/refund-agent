@@ -78,6 +78,9 @@ class FakeRepo:
     async def get_payment_intent(self, _: None, order_id: str) -> str | None:
         return self.payments.get(order_id)
 
+    async def upsert_order_payment(self, _: None, order_id: str, payment_intent: str) -> None:
+        self.payments[order_id] = payment_intent
+
     async def count_recent_refunds(self, _: None, email: str, days: int = 30) -> int:
         return self.recent
 
@@ -170,6 +173,13 @@ class FakeRepo:
 class FakeShopify:
     orders: dict[str, Order] = field(default_factory=dict)
     error: Exception | None = None
+    references: dict[str, str] = field(default_factory=dict)  # order -> pi_ noted on the order
+    reference_error: Exception | None = None
+
+    async def payment_reference(self, number: str) -> str | None:
+        if self.reference_error:
+            raise self.reference_error
+        return self.references.get(number)
 
     async def get_order(self, number: str) -> Order:
         if self.error:

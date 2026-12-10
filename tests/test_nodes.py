@@ -110,6 +110,24 @@ async def test_fetch_order_adds_payment_intent(fake_repo: FakeRepo) -> None:
     }
 
 
+async def test_fetch_order_falls_back_to_the_reference_on_the_order(fake_repo: FakeRepo) -> None:
+    fake_repo.payments.clear()  # a fresh database: no order_payments rows
+    shop = FakeShopify(orders={"1004": make_order()}, references={"1004": PI})
+    update = await nodes_with(shopify=shop).fetch_order({**BASE, "order_id": "1004"})
+    assert update["order"]["payment_intent"] == PI
+    assert fake_repo.payments["1004"] == PI  # cached for next time
+
+
+async def test_fetch_order_without_any_payment_reference(fake_repo: FakeRepo) -> None:
+    fake_repo.payments.clear()
+    shop = FakeShopify(
+        orders={"1004": make_order()}, reference_error=ShopifyError("HTTP 503", status=503)
+    )
+    update = await nodes_with(shopify=shop).fetch_order({**BASE, "order_id": "1004"})
+    assert update["order"]["payment_intent"] is None  # refund node then reports payment_not_found
+    assert fake_repo.payments == {}
+
+
 async def test_fetch_order_not_found(fake_repo: FakeRepo) -> None:
     update = await nodes_with().fetch_order({**BASE, "order_id": "9999"})
     assert update == {"error": "order_not_found"}

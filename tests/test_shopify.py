@@ -243,3 +243,22 @@ async def test_client_credentials_failure_raises() -> None:
 def test_client_requires_some_auth() -> None:
     with pytest.raises(ValueError, match="token or client credentials"):
         ShopifyClient(STORE, "2026-10")
+
+
+@respx.mock
+async def test_payment_reference_reads_the_note_attribute() -> None:
+    notes = [{"name": "gift", "value": "no"}, {"name": "payment_intent", "value": "pi_abc"}]
+    route = respx.get(f"{BASE}/orders.json").respond(
+        json={
+            "orders": [{"name": "#10430", "note_attributes": []}, raw_order(note_attributes=notes)]
+        }
+    )
+    assert await client().payment_reference("1043") == "pi_abc"
+    assert route.calls[0].request.url.params["fields"] == "name,note_attributes"
+
+
+@respx.mock
+async def test_payment_reference_ignores_values_that_are_not_payment_intents() -> None:
+    notes = [{"name": "payment_intent", "value": "https://evil.example"}]
+    respx.get(f"{BASE}/orders.json").respond(json={"orders": [raw_order(note_attributes=notes)]})
+    assert await client().payment_reference("1043") is None

@@ -202,6 +202,29 @@ class ShopifyClient:
         )
         return map_order(raw, product_types, delivered_at)
 
+    async def payment_reference(self, number: str) -> str | None:
+        """The Stripe PaymentIntent the store recorded on the order (note attribute
+        `payment_intent`), or None. Used when our own `order_payments` table has no row."""
+        number = order_number(number)
+        data = await self.request(
+            "GET",
+            "orders.json",
+            params={
+                "name": f"#{number}",
+                "status": "any",
+                "limit": 5,
+                "fields": "name,note_attributes",
+            },
+        )
+        for raw in data.get("orders", []):
+            if order_number(raw["name"]) != number:
+                continue
+            for attr in raw.get("note_attributes") or []:
+                value = str(attr.get("value") or "")
+                if attr.get("name") == "payment_intent" and value.startswith("pi_"):
+                    return value
+        return None
+
     async def _product_types(self, product_ids: list[int]) -> dict[int, str]:
         if not product_ids:
             return {}

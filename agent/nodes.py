@@ -220,12 +220,28 @@ class Nodes:
             log.failure("shopify.failed", state["thread_id"], exc)
             update = {"error": "shopify_unavailable"}
         else:
-            async with self.d.pool.connection() as conn:
-                payment_intent = await repo.get_payment_intent(conn, order.order_id)
+            payment_intent = await self._payment_intent(state["thread_id"], order.order_id)
             update = {"order": {**order.model_dump(mode="json"), "payment_intent": payment_intent}}
         payload = order_summary(update["order"]) if "order" in update else dict(update)
         await self._audit(state, "fetch_order", payload)
         return update
+
+    async def _payment_intent(self, thread_id: str, order_id: str) -> str | None:
+        """Our table first; else the reference the store kept on the order, saved for next time
+        (a fresh database, e.g. a new deploy, has no `order_payments` rows)."""
+        async with self.d.pool.connection() as conn:
+            payment_intent = await repo.get_payment_intent(conn, order_id)
+        if payment_intent is not None:
+            return payment_intent
+        try:
+            payment_intent = await self.d.shopify.payment_reference(order_id)
+        except ShopifyError as exc:
+            log.failure("shopify.payment_failed", thread_id, exc)
+            return None
+        if payment_intent is not None:
+            async with self.d.pool.connection() as conn:
+                await repo.upsert_order_payment(conn, order_id, payment_intent)
+        return payment_intent
 
     async def verify(self, state: State) -> State:
         order_id = str(state["order_id"])
