@@ -24,10 +24,7 @@ services:
           name: refund-agent-db
           property: connectionString
       - key: WEB_ORIGIN
-        fromService:
-          name: refund-agent-web
-          type: web
-          property: host
+        value: https://refund-agent-web.onrender.com
       - key: ADMIN_API_KEY
         generateValue: true
       - key: LLM_PROVIDER
@@ -61,10 +58,7 @@ services:
       - key: NODE_VERSION
         value: "24"
       - key: VITE_API_URL
-        fromService:
-          name: refund-agent-api
-          type: web
-          property: host
+        value: https://refund-agent-api.onrender.com
     routes:
       - type: rewrite
         source: /*
