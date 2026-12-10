@@ -30,6 +30,10 @@ OPENAI_COMPATIBLE_URLS = {
 class LLMError(Exception):
     """The provider failed or returned nothing usable. Never carries prompt text or keys."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # HTTP status from the provider, for logs
+
 
 class ParsedRequest(BaseModel):
     """What the model extracts. Code validates and converts it before anything uses it."""
@@ -148,7 +152,9 @@ class OpenAICompatibleLLM:
             else:
                 if resp.status_code not in RETRYABLE_STATUS or last:
                     if resp.is_error:
-                        raise LLMError(f"openai-compatible: HTTP {resp.status_code}")
+                        raise LLMError(
+                            f"openai-compatible: HTTP {resp.status_code}", resp.status_code
+                        )
                     data = resp.json()
                     usage = data.get("usage") or {}
                     self.usage.add(usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))

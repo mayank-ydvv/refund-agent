@@ -223,3 +223,7 @@ Choices made where the spec was open or where it was deliberately departed from.
   `refund_in_progress` now; the reject keeps its real reason.
 - **Live default for Gemini: `gemini-3.5-flash-lite`.** `gemini-3.8-flash` returned 503 (high
   demand) or took ~55 s per parse; flash-lite parsed in ~1.3 s and replied in ~0.5 s.
+- **`--rpm` for free-tier quotas.** Gemini's free tier allows 15 requests/minute per model; an
+  unpaced eval (2–3 LLM calls per ticket) got HTTP 429 on about a fifth of its tickets. The
+  runner can space LLM calls (`--rpm 12`) and leaves the waiting out of latency. `LLMError`
+  now carries the provider's HTTP status, so logs show 429 instead of a bare failure.

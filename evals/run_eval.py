@@ -10,10 +10,13 @@ repeatable without touching seeded data:
 age as the seeded orders get older.
 
     uv run python -m evals.run_eval            # prints a table, writes evals/results.json
+    uv run python -m evals.run_eval --rpm 14   # stay under a 15 requests/minute quota
 """
 
+import argparse
 import asyncio
 import json
+import logging
 import statistics
 import sys
 import time
@@ -32,8 +35,9 @@ from psycopg import AsyncConnection, sql
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, ConfigDict
 
+from agent import log
 from agent.graph import Graph, build_graph, load_ticket, resume_ticket, start_ticket
-from agent.llm import LLM, make_llm
+from agent.llm import LLM, ParsedRequest, make_llm
 from agent.nodes import Deps, Nodes
 from agent.tools import stripe_client
 from agent.tools.shopify import ShopifyClient, make_shopify
@@ -161,6 +165,40 @@ class DryRunRefunds:
         return httpx.Response(200, json=body)
 
 
+class PacedLLM:
+    """Spaces LLM calls to stay under a provider's requests-per-minute quota (e.g. Gemini's
+    free tier: 15). Time spent waiting is counted so it can be left out of latency."""
+
+    def __init__(self, inner: LLM, rpm: int) -> None:
+        self.inner = inner
+        self.usage = inner.usage
+        self.gap_s = 60 / rpm
+        self.waited_s = 0.0
+        self._last = -float("inf")
+
+    async def _pace(self) -> None:
+        wait = self._last + self.gap_s - time.perf_counter()
+        if wait > 0:
+            self.waited_s += wait
+            await asyncio.sleep(wait)
+        self._last = time.perf_counter()
+
+    async def extract(self, system: str, text: str) -> ParsedRequest:
+        await self._pace()
+        return await self.inner.extract(system, text)
+
+    async def write(self, system: str, prompt: str) -> str:
+        await self._pace()
+        return await self.inner.write(system, prompt)
+
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
+
+def waited(llm: LLM) -> float:
+    return llm.waited_s if isinstance(llm, PacedLLM) else 0.0
+
+
 async def run_ticket(
     graph: Graph, ticket: Ticket, seeds: dict[str, Scenario], numbers: dict[str, str],
     refunds: DryRunRefunds, llm: LLM,
@@ -170,9 +208,9 @@ async def run_ticket(
         order=numbers[ticket.scenario], other=numbers[ticket.other] if ticket.other else ""
     )
     before = (llm.usage.input_tokens, llm.usage.output_tokens, refunds.created)
-    started = time.perf_counter()
+    started, paused_s = time.perf_counter(), waited(llm)
     first = await start_ticket(graph, text, ticket.email or scenario.email)
-    latency = time.perf_counter() - started
+    latency = time.perf_counter() - started - (waited(llm) - paused_s)
     loaded = await load_ticket(graph, first["thread_id"])
     assert loaded is not None
     state, paused = loaded
@@ -259,12 +297,15 @@ def print_table(results: list[Result], metrics: dict[str, Any]) -> None:
         print(f"| {name} | {value} | {target} |")
 
 
-async def main() -> int:
+async def main(rpm: int | None) -> int:
+    log.configure(logging.WARNING)  # only failures: stdout stays the report
     settings = Settings()
     tickets = load_tickets()
     seeds = {sc.key: sc for sc in scenarios()}
     shopify = make_shopify(settings)
-    llm = make_llm(settings)
+    llm: LLM = make_llm(settings)
+    if rpm:
+        llm = PacedLLM(llm, rpm)
     name, url = await copy_schema(settings.database_url)
     try:
         seeded = await existing_seed_orders(shopify)
@@ -315,4 +356,6 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(asyncio.run(main()))
+    parser = argparse.ArgumentParser(description="Run the labelled tickets and score them.")
+    parser.add_argument("--rpm", type=int, help="max LLM requests per minute (free-tier quotas)")
+    sys.exit(asyncio.run(main(parser.parse_args().rpm)))

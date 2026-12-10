@@ -75,3 +75,14 @@ def test_dry_run_refunds_answer_like_stripe() -> None:
     request = httpx.Request("POST", "https://api.stripe.com/v1/refunds", content=b"amount=4900&x=1")
     body = refunds(request).json()
     assert (body["amount"], body["status"], refunds.created) == (4900, "succeeded", 1)
+
+
+async def test_paced_llm_spaces_calls_and_counts_the_wait() -> None:
+    from evals.run_eval import PacedLLM
+    from tests.fakes import FakeLLM
+
+    paced = PacedLLM(FakeLLM(), rpm=600)  # 0.1 s apart
+    await paced.write("sys", "a")
+    await paced.write("sys", "b")
+    assert 0.05 < paced.waited_s <= 0.1
+    assert paced.usage is paced.inner.usage
