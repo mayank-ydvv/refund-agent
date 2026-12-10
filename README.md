@@ -147,8 +147,13 @@ that one origin (`WEB_ORIGIN`).
 | `GET /health` | public | DB + config check |
 
 To forward Stripe test events locally, install the [Stripe CLI](https://docs.stripe.com/stripe-cli),
-run `stripe login`, then `stripe listen --forward-to localhost:8000/webhooks/stripe`. Put the
-`whsec_…` secret it prints into `STRIPE_WEBHOOK_SECRET` and restart the API.
+run `stripe login`, then keep this running:
+
+```bash
+stripe listen --events refund.updated,charge.refund.updated --forward-to localhost:8000/webhooks/stripe
+```
+
+Put the `whsec_…` secret it prints into `STRIPE_WEBHOOK_SECRET` and restart the API.
 
 Admin endpoints need the `X-Admin-Key` header (`ADMIN_API_KEY`). Lists return
 `{items, next_cursor}`; pass `next_cursor` back as `cursor` for the next page.
