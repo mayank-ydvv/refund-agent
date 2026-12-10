@@ -168,6 +168,8 @@ curl -s localhost:8000/reviews/<thread_id> -H "X-Admin-Key: $ADMIN_API_KEY" \
 
 ## Deploy (Render)
 
+Live: **https://refund-agent-web.onrender.com** (API: https://refund-agent-api.onrender.com/health).
+
 `render.yaml` is a Render Blueprint: a free Postgres, the API (this repo's `Dockerfile`) and
 the web app as a static site, all in Singapore. On Render: **New → Blueprint**, pick this repo,
 and fill in the secrets it asks for (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
